@@ -25,7 +25,8 @@ from app.api.routers import (
 )
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
-from app.core.middleware import SecurityHeadersMiddleware
+from app.core.logging import configure_logging
+from app.core.middleware import RequestContextMiddleware, SecurityHeadersMiddleware
 from app.core.observability import init_observability
 from app.marketplace.routers import admin as mp_admin
 from app.marketplace.routers import admin_audit as mp_admin_audit
@@ -37,6 +38,7 @@ from app.marketplace.routers import discovery as mp_discovery
 from app.marketplace.routers import pandit as mp_pandit
 from app.marketplace.routers import payments as mp_payments
 
+configure_logging()
 settings.validate_runtime()
 init_observability()
 
@@ -55,7 +57,11 @@ app.add_middleware(
     allow_credentials=True,  # required for the httpOnly refresh cookie
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID"],
 )
+# Added last so it is the OUTERMOST middleware: the correlation id is bound
+# before any other layer runs and the X-Request-ID header is set on the way out.
+app.add_middleware(RequestContextMiddleware)
 
 register_exception_handlers(app)
 

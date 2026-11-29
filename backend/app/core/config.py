@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     debug: bool = True
     app_name: str = "Pandit Ji Express"
 
+    # Logging. LOG_LEVEL is the root level (DEBUG/INFO/WARNING/…); LOG_JSON emits
+    # one JSON object per line for log shippers (recommended in production) and
+    # otherwise falls back to readable key=value text. See app/core/logging.py.
+    log_level: str = "INFO"
+    log_json: bool = False
+
     # Database — one URL shared by the async app engine and sync Alembic engine.
     database_url: str = "sqlite+aiosqlite:///./panditji.db"
 

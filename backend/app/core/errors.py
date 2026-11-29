@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
+from app.core.context import get_request_id
 
 logger = logging.getLogger("panditji")
 
@@ -59,20 +60,75 @@ class ConflictError(APIError):
         super().__init__(message, code="conflict", status_code=status.HTTP_409_CONFLICT)
 
 
-def _envelope(code: str, message: str, details: list) -> dict:
-    return {"error": {"code": code, "message": message, "details": details}}
+def _resolve_request_id(request: Request | None) -> str | None:
+    """The correlation id for this request.
+
+    Prefers the live context var, then the copy the middleware stashed on
+    ``request.state`` (needed for the framework's outermost 500 handler, which
+    runs after the context var is reset).
+    """
+    rid = get_request_id()
+    if rid:
+        return rid
+    if request is not None:
+        return getattr(request.state, "request_id", None)
+    return None
+
+
+def _envelope(code: str, message: str, details: list, request_id: str | None) -> dict:
+    """Standard error body.
+
+    ``request_id`` is added (additively — existing fields are unchanged) so a
+    client can quote it when reporting a failure and support can find the
+    matching server logs. It is ``null`` outside a request context.
+    """
+    return {
+        "error": {
+            "code": code,
+            "message": message,
+            "details": details,
+            "request_id": request_id,
+        }
+    }
+
+
+def _error_response(
+    request: Request | None,
+    *,
+    status_code: int,
+    code: str,
+    message: str,
+    details: list | None = None,
+    headers: dict | None = None,
+) -> JSONResponse:
+    request_id = _resolve_request_id(request)
+    response = JSONResponse(
+        status_code=status_code,
+        content=_envelope(code, message, details or [], request_id),
+        headers=headers,
+    )
+    # Echo the correlation id on error responses too, so a client sees the same
+    # id whether the request succeeded or failed.
+    if request_id:
+        response.headers.setdefault("X-Request-ID", request_id)
+    return response
 
 
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(APIError)
-    async def _handle_api_error(_: Request, exc: APIError) -> JSONResponse:
-        return JSONResponse(
+    async def _handle_api_error(request: Request, exc: APIError) -> JSONResponse:
+        return _error_response(
+            request,
             status_code=exc.status_code,
-            content=_envelope(exc.code, exc.message, exc.details),
+            code=exc.code,
+            message=exc.message,
+            details=exc.details,
         )
 
     @app.exception_handler(StarletteHTTPException)
-    async def _handle_http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+    async def _handle_http_error(
+        request: Request, exc: StarletteHTTPException
+    ) -> JSONResponse:
         code = {
             401: "unauthorized",
             403: "forbidden",
@@ -80,22 +136,28 @@ def register_exception_handlers(app: FastAPI) -> None:
             409: "conflict",
             429: "rate_limited",
         }.get(exc.status_code, "error")
-        headers = getattr(exc, "headers", None)
-        return JSONResponse(
+        return _error_response(
+            request,
             status_code=exc.status_code,
-            content=_envelope(code, str(exc.detail), []),
-            headers=headers,
+            code=code,
+            message=str(exc.detail),
+            headers=getattr(exc, "headers", None),
         )
 
     @app.exception_handler(RequestValidationError)
-    async def _handle_validation(_: Request, exc: RequestValidationError) -> JSONResponse:
+    async def _handle_validation(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
         details = [
             {"field": ".".join(str(p) for p in e["loc"]), "message": e["msg"]}
             for e in exc.errors()
         ]
-        return JSONResponse(
+        return _error_response(
+            request,
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            content=_envelope("validation_error", "Validation failed", details),
+            code="validation_error",
+            message="Validation failed",
+            details=details,
         )
 
     @app.exception_handler(Exception)
@@ -103,7 +165,9 @@ def register_exception_handlers(app: FastAPI) -> None:
         # Never leak stack traces, SQL or paths to clients in production.
         logger.exception("Unhandled error on %s %s", request.method, request.url.path)
         message = str(exc) if settings.debug else "Internal server error"
-        return JSONResponse(
+        return _error_response(
+            request,
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content=_envelope("internal_error", message, []),
+            code="internal_error",
+            message=message,
         )
