@@ -9,6 +9,8 @@ export interface CreateBookingInput {
   address_line: string;
   lat: number;
   lng: number;
+  /** When set, dispatch offers this Panditji first (nearest-first fallback). */
+  preferred_pandit_id?: string;
 }
 
 /** Customer booking lifecycle: browse, create, track, pay, review, cancel. */

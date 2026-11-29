@@ -10,6 +10,8 @@ export interface OnboardInput {
   base_lng: number;
   service_radius_km: number;
   service_slugs: string[];
+  experience_years: number | null;
+  specialisation: string | null;
 }
 
 /** Panditji profile, availability and onboarding. */

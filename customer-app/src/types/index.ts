@@ -33,6 +33,9 @@ export interface NearbyPandit {
   eta_minutes?: number | null;
   rating_avg: number | null;
   rating_count: number;
+  price_display?: string | null;
+  experience_years?: number | null;
+  specialisation?: string | null;
 }
 
 /** Booking as shown in lists and the home "upcoming" card. */
