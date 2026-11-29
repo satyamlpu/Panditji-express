@@ -21,7 +21,7 @@ import {
   EmptyState,
   LoadingSkeleton,
   PageHeader,
-  StatusDot,
+  StatusBadge,
   Td,
   Th,
   selectClass,
@@ -161,7 +161,7 @@ function CustomersInner() {
                       <Phone size={12} /> {c.phone}
                     </p>
                   </Td>
-                  <Td><StatusDot status={c.status} /></Td>
+                  <Td><StatusBadge status={c.status} /></Td>
                   <Td className="text-right tabular-nums">
                     {c.bookings_count}
                     {c.cancelled_count > 0 ? (
@@ -276,7 +276,7 @@ function CustomerDrawer({ id, onClose, onChanged }: { id: string; onClose: () =>
               <p className="flex items-center gap-1.5 text-sm text-muted"><Phone size={14} /> {c.phone}</p>
               <p className="mt-0.5 text-xs text-muted">Joined {fmtDate(c.created_at)} · {c.language ?? "no language set"}</p>
             </div>
-            <StatusDot status={c.status} />
+            <StatusBadge status={c.status} />
           </div>
 
           {/* Summary tiles */}

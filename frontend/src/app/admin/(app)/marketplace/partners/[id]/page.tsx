@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Phone, MapPin, Star } from "lucide-react";
 import { mpApi } from "@/features/marketplace/api";
 import { Spinner } from "@/components/ui/spinner";
-import { StatusDot } from "@/components/admin/kit";
+import { StatusBadge } from "@/components/admin/kit";
 import { cn } from "@/lib/utils";
 
 const TABS = ["bookings", "reviews", "earnings"] as const;
@@ -66,7 +66,7 @@ export default function PartnerDetailPage() {
               ) : null}
             </div>
             <div className="flex items-center gap-2">
-              <StatusDot status={p.status} />
+              <StatusBadge status={p.status} />
               <span className="rounded-pill border border-line bg-surface-2 px-2.5 py-0.5 text-xs capitalize text-muted">
                 {p.availability}
               </span>

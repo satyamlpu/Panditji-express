@@ -11,7 +11,7 @@ import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { AField, AdminModal, StatusDot } from "@/components/admin/kit";
+import { AField, AdminModal, StatusBadge } from "@/components/admin/kit";
 import { cn } from "@/lib/utils";
 
 const STATUSES = [
@@ -84,7 +84,7 @@ function PartnersInner() {
     <div>
       <h1 className="font-display text-2xl font-bold text-ink">Partners</h1>
       <p className="mt-1 text-sm text-muted">
-        Review pandit applications and manage verification.
+        Review Panditji applications and manage verification.
       </p>
 
       <div className="mt-5 flex flex-wrap gap-1.5">
@@ -126,7 +126,7 @@ function PartnersInner() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <StatusDot status={p.status} />
+                  <StatusBadge status={p.status} />
                   <Link
                     href={`/admin/marketplace/partners/${p.id}`}
                     className="rounded-pill border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink hover:bg-surface-2"
