@@ -9,7 +9,6 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
-from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.admin_util import apply_thumbnail
@@ -17,11 +16,13 @@ from app.api.deps import CurrentAdmin, client_ip, require_admin
 from app.api.serializers import service_out
 from app.core.constants import Audit, ContentStatus
 from app.core.errors import ConflictError, NotFoundError
+from app.core.pagination import PageParams, page_params
 from app.db.base import utcnow
 from app.db.session import get_session
-from app.models.category import Category
 from app.models.redirect import Redirect
 from app.models.service import Service
+from app.repositories.category import CategoryRepository
+from app.repositories.service import ServiceRepository
 from app.schemas.common import MessageResponse, Page
 from app.schemas.service import ServiceCreate, ServiceOut, ServiceUpdate
 from app.services.audit import audit
@@ -43,33 +44,15 @@ def _revalidate(bg: BackgroundTasks, *slugs: str) -> None:
 
 
 async def _load(session: AsyncSession, service_id: str) -> Service:
-    try:
-        sid = uuid.UUID(service_id)
-    except ValueError:
-        raise NotFoundError("Service not found") from None
-    service = (
-        await session.execute(select(Service).where(Service.id == sid))
-    ).scalar_one_or_none()
-    if service is None:
-        raise NotFoundError("Service not found")
-    return service
+    return await ServiceRepository(session).get_or_404(
+        service_id, message="Service not found"
+    )
 
 
-async def _category_for(session: AsyncSession, service: Service) -> Category | None:
+async def _category_for(session: AsyncSession, service: Service):
     if service.category_id is None:
         return None
-    return (
-        await session.execute(
-            select(Category).where(Category.id == service.category_id)
-        )
-    ).scalar_one_or_none()
-
-
-async def _slug_taken(session: AsyncSession, slug: str, exclude: uuid.UUID | None) -> bool:
-    stmt = select(Service.id).where(Service.slug == slug)
-    if exclude is not None:
-        stmt = stmt.where(Service.id != exclude)
-    return (await session.execute(stmt)).first() is not None
+    return await CategoryRepository(session).get(service.category_id)
 
 
 async def _resolve_category_id(session: AsyncSession, category_id: str | None):
@@ -79,10 +62,7 @@ async def _resolve_category_id(session: AsyncSession, category_id: str | None):
         cid = uuid.UUID(category_id)
     except ValueError:
         raise NotFoundError("Category not found") from None
-    exists = (
-        await session.execute(select(Category.id).where(Category.id == cid))
-    ).first()
-    if not exists:
+    if not await CategoryRepository(session).exists(cid):
         raise NotFoundError("Category not found")
     return cid
 
@@ -92,31 +72,21 @@ async def list_services(
     session: AsyncSession = Depends(get_session),
     status: str | None = Query(default=None),
     q: str | None = Query(default=None),
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
+    params: PageParams = Depends(page_params(default_size=20, max_size=100)),
 ) -> Page[ServiceOut]:
-    stmt = select(Service)
-    if status:
-        stmt = stmt.where(Service.status == status)
-    if q:
-        like = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Service.title.ilike(like), Service.slug.ilike(like)))
+    services_repo = ServiceRepository(session)
+    stmt = services_repo.admin_list_query(status=status, q=q)
+    services, total = await services_repo.paginate(stmt, params)
 
-    total = (
-        await session.execute(select(func.count()).select_from(stmt.subquery()))
-    ).scalar_one()
-
-    stmt = (
-        stmt.order_by(Service.sort_order.asc(), Service.created_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+    # One query for all referenced categories (any status) rather than one per
+    # service row.
+    cat_map = await CategoryRepository(session).map_by_ids(
+        [s.category_id for s in services]
     )
-    services = (await session.execute(stmt)).scalars().all()
-
-    items = []
-    for s in services:
-        items.append(service_out(s, await _category_for(session, s)))
-    return Page[ServiceOut](items=items, total=total, page=page, page_size=page_size)
+    items = [service_out(s, cat_map.get(s.category_id)) for s in services]
+    return Page[ServiceOut](
+        items=items, total=total, page=params.page, page_size=params.page_size
+    )
 
 
 @router.post("", response_model=ServiceOut, status_code=201)
@@ -127,7 +97,7 @@ async def create_service(
     admin: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> ServiceOut:
-    if await _slug_taken(session, payload.slug, exclude=None):
+    if await ServiceRepository(session).slug_taken(payload.slug, exclude=None):
         raise ConflictError(f"The slug '{payload.slug}' is already in use")
 
     category_id = await _resolve_category_id(session, payload.category_id)
@@ -206,7 +176,7 @@ async def update_service(
 
     # Slug change → uniqueness check + 301 redirects from the old URLs.
     if "slug" in data and data["slug"] != service.slug:
-        if await _slug_taken(session, data["slug"], exclude=service.id):
+        if await ServiceRepository(session).slug_taken(data["slug"], exclude=service.id):
             raise ConflictError(f"The slug '{data['slug']}' is already in use")
         for prefix in ("/puja-services", "/book"):
             session.add(
