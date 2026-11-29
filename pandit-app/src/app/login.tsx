@@ -3,9 +3,9 @@ import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, ApiError, setToken } from "../lib/api";
+import { ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import type { Pandit } from "../lib/model";
+import { authService, partnerService } from "../services";
 import {
   BrandBadge,
   Button,
@@ -34,10 +34,7 @@ export default function Login() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<{ dev_code: string | null }>("/api/v1/mp/auth/otp/request", {
-        phone: phone.trim(),
-        kind: "pandit",
-      });
+      const r = await authService.requestOtp(phone.trim());
       setDevCode(r.dev_code);
       if (r.dev_code) setCode(r.dev_code);
       setStep("otp");
@@ -52,15 +49,13 @@ export default function Login() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<{ access_token: string }>("/api/v1/mp/auth/otp/verify", {
+      const r = await authService.verifyOtp({
         phone: phone.trim(),
-        kind: "pandit",
         code: code.trim(),
         name: name.trim() || undefined,
       });
       await signIn(r.access_token);
-      setToken(r.access_token);
-      const me = await api.get<Pandit>("/api/v1/mp/partner/profile");
+      const me = await partnerService.profile();
       haptics.success();
       router.replace(me.status === "approved" ? "/(tabs)" : "/onboard");
     } catch (e) {

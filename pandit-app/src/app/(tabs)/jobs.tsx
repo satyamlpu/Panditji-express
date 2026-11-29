@@ -1,9 +1,10 @@
-import { router, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { router } from "expo-router";
 import { RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api } from "../../lib/api";
-import { ACTIVE_STATES, timeAgo, type Booking } from "../../lib/model";
+import { useFocusResource, useRefresh } from "../../hooks";
+import { bookingsService } from "../../services";
+import { ACTIVE_STATES } from "../../constants";
+import { timeAgo } from "../../utils";
 import {
   AppHeader,
   BookingCard,
@@ -20,32 +21,8 @@ import {
 export default function Jobs() {
   const colors = useColors();
   useStatusBarStyle("dark");
-  const [rows, setRows] = useState<Booking[] | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const load = useCallback(
-    () => api.get<Booking[]>("/api/v1/mp/partner/bookings").then(setRows).catch(() => setRows([])),
-    [],
-  );
-
-  useFocusEffect(
-    useCallback(() => {
-      let on = true;
-      api
-        .get<Booking[]>("/api/v1/mp/partner/bookings")
-        .then((r) => on && setRows(r))
-        .catch(() => on && setRows([]));
-      return () => {
-        on = false;
-      };
-    }, []),
-  );
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }, [load]);
+  const { data: rows, reload } = useFocusResource(() => bookingsService.list(), { fallback: [] });
+  const { refreshing, onRefresh } = useRefresh(reload);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>

@@ -1,10 +1,10 @@
 import { router } from "expo-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import type { Pandit } from "../../lib/model";
+import { useResource } from "../../hooks";
+import { partnerService } from "../../services";
 import {
   AppHeader,
   Avatar,
@@ -31,11 +31,7 @@ export default function Profile() {
   const { signOut } = useAuth();
   const colors = useColors();
   useStatusBarStyle("dark");
-  const [me, setMe] = useState<Pandit | null>(null);
-
-  useEffect(() => {
-    api.get<Pandit>("/api/v1/mp/partner/profile").then(setMe).catch(() => {});
-  }, []);
+  const { data: me } = useResource(() => partnerService.profile());
 
   if (!me) return <Loading />;
 

@@ -1,7 +1,9 @@
 import * as ImagePicker from "expo-image-picker";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
-import { api, ApiError } from "../lib/api";
+import { ApiError } from "../lib/api";
+import { useResource } from "../hooks";
+import { verificationService } from "../services";
 import {
   Button,
   Card,
@@ -19,21 +21,6 @@ import {
   haptics,
 } from "../design";
 
-interface Doc {
-  id: string;
-  doc_type: string;
-  reference: string | null;
-  has_file: boolean;
-  content_type: string | null;
-  status: string;
-  decision_reason: string | null;
-  created_at: string;
-}
-interface Verification {
-  status: string;
-  documents: Doc[];
-}
-
 const DOC_TYPES = [
   { key: "id_proof", label: "ID proof" },
   { key: "address_proof", label: "Address proof" },
@@ -43,20 +30,12 @@ const DOC_TYPES = [
 
 export default function VerificationScreen() {
   const colors = useColors();
-  const [data, setData] = useState<Verification | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const { data, error: loadError, reload: load } = useResource(() => verificationService.get());
   const [docType, setDocType] = useState("id_proof");
   const [reference, setReference] = useState("");
   const [picked, setPicked] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    api.get<Verification>("/api/v1/mp/partner/verification").then(setData).catch(() => setLoadError(true));
-  }, []);
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const pickFile = async () => {
     setFormError(null);
@@ -81,7 +60,7 @@ export default function VerificationScreen() {
           form.append("file", { uri: picked.uri, name, type: mime } as unknown as Blob);
         }
       }
-      await api.postForm("/api/v1/mp/partner/verification/documents", form);
+      await verificationService.submitDocument(form);
       setReference("");
       setPicked(null);
       haptics.success();
@@ -94,7 +73,7 @@ export default function VerificationScreen() {
   };
 
   if (!data) {
-    if (loadError) return <ErrorState body="Could not load your verification." onRetry={() => { setLoadError(false); load(); }} />;
+    if (loadError) return <ErrorState body="Could not load your verification." onRetry={load} />;
     return <Loading />;
   }
 

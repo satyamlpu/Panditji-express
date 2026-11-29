@@ -1,10 +1,9 @@
-import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api } from "../../lib/api";
-import { timeAgo, type Booking } from "../../lib/model";
+import { useFocusResource, useRefresh } from "../../hooks";
+import { bookingsService } from "../../services";
+import { inr, rupees, timeAgo } from "../../utils";
 import {
   AppHeader,
   Card,
@@ -21,41 +20,11 @@ import {
   useStatusBarStyle,
 } from "../../design";
 
-function rupees(display: string): number {
-  const n = parseInt(display.replace(/[^0-9]/g, ""), 10);
-  return Number.isFinite(n) ? n : 0;
-}
-const inr = (n: number) => "₹" + n.toLocaleString("en-IN");
-
 export default function Earnings() {
   const colors = useColors();
   useStatusBarStyle("dark");
-  const [rows, setRows] = useState<Booking[] | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const load = useCallback(
-    () => api.get<Booking[]>("/api/v1/mp/partner/bookings").then(setRows).catch(() => setRows([])),
-    [],
-  );
-
-  useFocusEffect(
-    useCallback(() => {
-      let on = true;
-      api
-        .get<Booking[]>("/api/v1/mp/partner/bookings")
-        .then((r) => on && setRows(r))
-        .catch(() => on && setRows([]));
-      return () => {
-        on = false;
-      };
-    }, []),
-  );
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }, [load]);
+  const { data: rows, reload } = useFocusResource(() => bookingsService.list(), { fallback: [] });
+  const { refreshing, onRefresh } = useRefresh(reload);
 
   const completed = (rows ?? []).filter((b) => b.status === "completed");
   const total = completed.reduce((s, b) => s + rupees(b.price_display), 0);
