@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { ScrollView, View } from "react-native";
-import { api, ApiError } from "../lib/api";
+import { ApiError } from "../lib/api";
+import { useResource } from "../hooks";
+import { addressesService } from "../services";
 import {
   Button,
   Card,
@@ -21,32 +23,14 @@ import {
 // addresses reuse it until GPS / geocoding is added (a later increment).
 const DEMO_COORD = { lat: 26.4499, lng: 80.3319 };
 
-interface Address {
-  id: string;
-  label: string | null;
-  line: string;
-  landmark: string | null;
-  instructions: string | null;
-  lat: number;
-  lng: number;
-}
-
 export default function Addresses() {
   const colors = useColors();
-  const [items, setItems] = useState<Address[] | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const { data: items, error: loadError, reload: load, setData: setItems } = useResource(() => addressesService.list());
   const [label, setLabel] = useState("");
   const [line, setLine] = useState("");
   const [landmark, setLandmark] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const load = useCallback(() => {
-    api.get<Address[]>("/api/v1/mp/customer/addresses").then(setItems).catch(() => setLoadError(true));
-  }, []);
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const add = async () => {
     if (line.trim().length < 3) {
@@ -56,7 +40,7 @@ export default function Addresses() {
     setSaving(true);
     setFormError(null);
     try {
-      const created = await api.post<Address>("/api/v1/mp/customer/addresses", {
+      const created = await addressesService.create({
         label: label.trim() || null,
         line: line.trim(),
         landmark: landmark.trim() || null,

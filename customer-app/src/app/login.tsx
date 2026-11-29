@@ -3,8 +3,9 @@ import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, ApiError } from "../lib/api";
+import { ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { authService } from "../services";
 import {
   BrandBadge,
   Button,
@@ -33,10 +34,7 @@ export default function Login() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<{ dev_code: string | null }>("/api/v1/mp/auth/otp/request", {
-        phone: phone.trim(),
-        kind: "customer",
-      });
+      const r = await authService.requestOtp(phone.trim());
       setDevCode(r.dev_code);
       if (r.dev_code) setCode(r.dev_code);
       setStep("otp");
@@ -51,9 +49,8 @@ export default function Login() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<{ access_token: string }>("/api/v1/mp/auth/otp/verify", {
+      const r = await authService.verifyOtp({
         phone: phone.trim(),
-        kind: "customer",
         code: code.trim(),
         name: name.trim() || undefined,
       });

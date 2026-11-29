@@ -1,10 +1,12 @@
-import { router, useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useRef, useState, type ComponentRef } from "react";
+import { router } from "expo-router";
+import { useMemo, useRef, useState, type ComponentRef } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api } from "../../lib/api";
 import { CATEGORIES, pujaImage } from "../../lib/catalog";
+import { useFocusResource, useRefresh } from "../../hooks";
+import { bookingsService, discoveryService } from "../../services";
+import type { BookingSummary, NearbyPandit } from "../../types";
 import {
   Avatar,
   BookingCard,
@@ -28,34 +30,6 @@ import {
   type IconName,
 } from "../../design";
 
-interface Service {
-  slug: string;
-  title: string;
-  title_hi?: string | null;
-  summary: string | null;
-  price_display: string;
-  duration_label: string | null;
-  // Centrally managed thumbnail from the Media Library (same asset as the
-  // website). When absent, fall back to the bundled catalog photo / placeholder.
-  thumbnail?: { url: string; thumb_url: string | null; alt: string | null } | null;
-}
-interface Pandit {
-  id: string;
-  name: string | null;
-  languages: string[];
-  distance_km: number;
-  eta_minutes?: number | null;
-  rating_avg: number | null;
-  rating_count: number;
-}
-interface Booking {
-  id: string;
-  code: string;
-  status: string;
-  service_title: string;
-  price_display: string;
-}
-
 // Demo location until GPS/geocoding is wired (labelled as a preview location).
 const DEMO = { lat: 26.4499, lng: 80.3319, label: "Gomti Nagar, Kanpur" };
 const ACTIVE = ["searching", "awaiting_acceptance", "confirmed", "en_route", "arrived", "in_progress"];
@@ -69,51 +43,32 @@ const CAT_MATCH: Record<string, RegExp | null> = {
 
 export default function Home() {
   const colors = useColors();
-  const [services, setServices] = useState<Service[] | null>(null);
-  const [pandits, setPandits] = useState<Pandit[] | null>(null);
-  const [upcoming, setUpcoming] = useState<Booking | null>(null);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("all");
-  const [refreshing, setRefreshing] = useState(false);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const gridY = useRef(0);
 
-  const load = useCallback(async () => {
-    try {
-      const list = await api.get<Service[]>("/api/v1/mp/discovery/services");
-      setServices(list);
-      // Real nearby availability for the first/popular service at the demo point.
-      if (list[0]) {
-        api
-          .get<Pandit[]>(
-            `/api/v1/mp/discovery/pandits?service_slug=${list[0].slug}&lat=${DEMO.lat}&lng=${DEMO.lng}`,
-          )
-          .then(setPandits)
-          .catch(() => setPandits([]));
-      } else {
-        setPandits([]);
-      }
-    } catch {
-      setServices([]);
-      setPandits([]);
-    }
-    api
-      .get<Booking[]>("/api/v1/mp/customer/bookings")
-      .then((b) => setUpcoming(b.find((x) => ACTIVE.includes(x.status)) ?? null))
-      .catch(() => {});
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      load();
-    }, [load]),
+  // One focus-driven load for the whole home feed: catalog, live nearby
+  // availability for the top service, and the current active booking.
+  const { data, reload } = useFocusResource(
+    async () => {
+      const services = await discoveryService.listServices();
+      const [pandits, bookings] = await Promise.all([
+        services[0]
+          ? discoveryService.nearbyPandits(services[0].slug, DEMO.lat, DEMO.lng).catch(() => [] as NearbyPandit[])
+          : Promise.resolve<NearbyPandit[]>([]),
+        bookingsService.list().catch(() => [] as BookingSummary[]),
+      ]);
+      const upcoming = bookings.find((x) => ACTIVE.includes(x.status)) ?? null;
+      return { services, pandits, upcoming };
+    },
+    { fallback: { services: [], pandits: [], upcoming: null } },
   );
+  const { refreshing, onRefresh } = useRefresh(reload);
 
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }, [load]);
+  const services = data?.services ?? null;
+  const pandits = data?.pandits ?? null;
+  const upcoming = data?.upcoming ?? null;
 
   const filtered = useMemo(() => {
     if (!services) return [];

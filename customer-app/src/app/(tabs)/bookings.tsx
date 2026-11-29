@@ -1,8 +1,9 @@
-import { router, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { router } from "expo-router";
 import { RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api } from "../../lib/api";
+import { useFocusResource, useRefresh } from "../../hooks";
+import { bookingsService } from "../../services";
+import { shortDate } from "../../utils";
 import {
   AppHeader,
   BookingCard,
@@ -14,46 +15,11 @@ import {
   useStatusBarStyle,
 } from "../../design";
 
-interface Booking {
-  id: string;
-  code: string;
-  status: string;
-  service_title: string;
-  price_display: string;
-  created_at: string;
-}
-
-function timeAgo(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-}
-
 export default function Bookings() {
   const colors = useColors();
   useStatusBarStyle("dark");
-  const [bookings, setBookings] = useState<Booking[] | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const load = useCallback(() => api.get<Booking[]>("/api/v1/mp/customer/bookings").then(setBookings).catch(() => setBookings([])), []);
-
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      api
-        .get<Booking[]>("/api/v1/mp/customer/bookings")
-        .then((b) => active && setBookings(b))
-        .catch(() => active && setBookings([]));
-      return () => {
-        active = false;
-      };
-    }, []),
-  );
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }, [load]);
+  const { data: bookings, reload } = useFocusResource(() => bookingsService.list(), { fallback: [] });
+  const { refreshing, onRefresh } = useRefresh(reload);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -82,7 +48,7 @@ export default function Bookings() {
               code={b.code}
               price={b.price_display}
               status={b.status}
-              meta={timeAgo(b.created_at)}
+              meta={b.created_at ? shortDate(b.created_at) : undefined}
               onPress={() => router.push(`/booking/${b.id}`)}
             />
           ))
