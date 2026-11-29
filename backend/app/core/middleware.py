@@ -8,76 +8,53 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
 from app.core.config import settings
-from app.core.context import new_request_id, reset_request_id, set_request_id
+from app.core.observability import request_id_var, set_sentry_request_id
 
-_access_log = logging.getLogger("panditji.access")
-
-# Inbound correlation ids are echoed, not trusted blindly: cap the length and
-# keep it to safe header characters so a client can't inject log noise or a
-# response-splitting payload via X-Request-ID.
-REQUEST_ID_HEADER = "X-Request-ID"
-_MAX_REQUEST_ID_LEN = 128
-
-
-def _clean_request_id(raw: str | None) -> str:
-    if not raw:
-        return new_request_id()
-    candidate = raw.strip()[:_MAX_REQUEST_ID_LEN]
-    if candidate and all(c.isalnum() or c in "-_." for c in candidate):
-        return candidate
-    return new_request_id()
+_req_log = logging.getLogger("panditji.request")
+_REQUEST_ID_HEADER = "X-Request-ID"
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
-    """Assign a correlation id to every request and log its completion.
+    """Assigns a correlation id to every request and logs its completion.
 
-    The id comes from an inbound ``X-Request-ID`` (sanitised) or is generated,
-    is bound to the context so logs and the error envelope can reference it, and
-    is echoed back on the response header for client-side correlation.
+    Honours an inbound ``X-Request-ID`` (so a load balancer / client trace id
+    flows through), otherwise generates one. Binds it to a contextvar for log
+    correlation and the Sentry scope, echoes it back in the response header, and
+    logs one structured line per request (method, path, status, latency) — never
+    any body, header or credential content.
     """
 
     async def dispatch(self, request: Request, call_next):
-        request_id = _clean_request_id(request.headers.get(REQUEST_ID_HEADER))
-        token = set_request_id(request_id)
-        # Also stash on request state: the framework's outermost 500 handler runs
-        # outside this middleware (after the contextvar is reset), so it reads the
-        # id from here instead. See app/core/errors.py.
-        request.state.request_id = request_id
+        incoming = request.headers.get(_REQUEST_ID_HEADER)
+        request_id = incoming if incoming else uuid.uuid4().hex
+        token = request_id_var.set(request_id)
+        set_sentry_request_id(request_id)
         start = time.perf_counter()
+        status_code = 500
         try:
             response = await call_next(request)
-            elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
-            response.headers[REQUEST_ID_HEADER] = request_id
-            _access_log.info(
-                "request completed",
-                extra={
-                    "method": request.method,
-                    "path": request.url.path,
-                    "status": response.status_code,
-                    "duration_ms": elapsed_ms,
-                },
-            )
+            status_code = response.status_code
+            response.headers[_REQUEST_ID_HEADER] = request_id
             return response
-        except Exception:
-            # The exception handlers build the client response; record the
-            # failed request here with its correlation id, then re-raise.
-            elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
-            _access_log.exception(
-                "request failed",
-                extra={
-                    "method": request.method,
-                    "path": request.url.path,
-                    "duration_ms": elapsed_ms,
-                },
-            )
-            raise
         finally:
-            reset_request_id(token)
+            duration_ms = round((time.perf_counter() - start) * 1000, 1)
+            # Health checks are frequent and noisy; keep them at DEBUG.
+            level = logging.DEBUG if request.url.path.startswith("/health") else logging.INFO
+            _req_log.log(
+                level,
+                "%s %s -> %s (%sms)",
+                request.method,
+                request.url.path,
+                status_code,
+                duration_ms,
+            )
+            request_id_var.reset(token)
 
 
 _HEADERS = {

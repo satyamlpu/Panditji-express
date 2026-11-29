@@ -7,8 +7,9 @@ refund requires a reason. Review moderation is gated to support (+ super-admin).
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +29,7 @@ from app.marketplace.models import (
 from app.marketplace.principals import require_staff
 from app.marketplace.repositories import PaymentRepository, ReviewRepository
 from app.marketplace.schemas import (
+    FinanceReportOut,
     FinanceSummaryOut,
     LedgerEntryOut,
     PaymentOut,
@@ -69,6 +71,17 @@ async def finance_summary(
     _: CurrentAdmin = _finance, session: AsyncSession = Depends(get_session)
 ) -> FinanceSummaryOut:
     return FinanceSummaryOut(**await finance.summary(session))
+
+
+@router.get("/finance/report", response_model=FinanceReportOut)
+async def finance_report(
+    start: datetime | None = Query(default=None),
+    end: datetime | None = Query(default=None),
+    _: CurrentAdmin = _finance,
+    session: AsyncSession = Depends(get_session),
+) -> FinanceReportOut:
+    """Ledger-derived finance totals over an optional [start, end) window."""
+    return FinanceReportOut(**await finance.report(session, start, end))
 
 
 @router.get("/finance/payments", response_model=list[PaymentOut])
@@ -221,9 +234,15 @@ async def _review_out(session: AsyncSession, r: Review) -> ReviewOut:
 
 @router.get("/reviews", response_model=list[ReviewOut])
 async def list_reviews(
-    _: CurrentAdmin = _support, session: AsyncSession = Depends(get_session)
+    _: CurrentAdmin = _support,
+    session: AsyncSession = Depends(get_session),
+    reported: bool | None = Query(default=None),
+    hidden: bool | None = Query(default=None),
+    rating: int | None = Query(default=None, ge=1, le=5),
 ) -> list[ReviewOut]:
-    rows = await ReviewRepository(session).recent()
+    rows = await ReviewRepository(session).recent(
+        reported=reported, hidden=hidden, rating=rating
+    )
     return [await _review_out(session, r) for r in rows]
 
 

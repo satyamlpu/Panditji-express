@@ -95,10 +95,22 @@ class PaymentRepository(BaseRepository[Payment]):
 class ReviewRepository(BaseRepository[Review]):
     model = Review
 
-    async def recent(self, limit: int = RECENT_LIMIT):
-        return await self.scalars(
-            select(Review).order_by(Review.created_at.desc()).limit(limit)
-        )
+    async def recent(
+        self,
+        *,
+        reported: bool | None = None,
+        hidden: bool | None = None,
+        rating: int | None = None,
+        limit: int = RECENT_LIMIT,
+    ):
+        stmt = select(Review).order_by(Review.created_at.desc()).limit(limit)
+        if reported is not None:
+            stmt = stmt.where(Review.reported.is_(reported))
+        if hidden is not None:
+            stmt = stmt.where(Review.hidden.is_(hidden))
+        if rating is not None:
+            stmt = stmt.where(Review.rating == rating)
+        return await self.scalars(stmt)
 
 
 class SupportTicketRepository(BaseRepository[SupportTicket]):

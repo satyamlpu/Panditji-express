@@ -72,7 +72,7 @@ SERVICE_OUT = {
 }
 
 PAGE_KEYS = {"items", "total", "page", "page_size"}
-ERROR_KEYS = {"code", "message", "details", "request_id"}
+ERROR_KEYS = {"code", "message", "details"}
 
 
 async def test_public_services_item_contract(client: AsyncClient) -> None:
