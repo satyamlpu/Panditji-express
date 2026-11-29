@@ -26,6 +26,7 @@ from app.marketplace.models import (
     Review,
 )
 from app.marketplace.principals import require_staff
+from app.marketplace.repositories import PaymentRepository, ReviewRepository
 from app.marketplace.schemas import (
     FinanceSummaryOut,
     LedgerEntryOut,
@@ -74,11 +75,7 @@ async def finance_summary(
 async def payments(
     _: CurrentAdmin = _finance, session: AsyncSession = Depends(get_session)
 ) -> list[PaymentOut]:
-    rows = (
-        (await session.execute(select(Payment).order_by(Payment.created_at.desc()).limit(200)))
-        .scalars()
-        .all()
-    )
+    rows = await PaymentRepository(session).recent()
     return [await _payment_out(session, p) for p in rows]
 
 
@@ -226,11 +223,7 @@ async def _review_out(session: AsyncSession, r: Review) -> ReviewOut:
 async def list_reviews(
     _: CurrentAdmin = _support, session: AsyncSession = Depends(get_session)
 ) -> list[ReviewOut]:
-    rows = (
-        (await session.execute(select(Review).order_by(Review.created_at.desc()).limit(200)))
-        .scalars()
-        .all()
-    )
+    rows = await ReviewRepository(session).recent()
     return [await _review_out(session, r) for r in rows]
 
 

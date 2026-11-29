@@ -16,12 +16,13 @@ from __future__ import annotations
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentAdmin
+from app.core.pagination import PageParams, page_params
 from app.db.session import get_session
 from app.marketplace.principals import require_staff
+from app.marketplace.repositories import AuditLogRepository
 from app.marketplace.schemas import (
     AuditLogList,
     AuditLogRow,
@@ -29,7 +30,6 @@ from app.marketplace.schemas import (
     PermissionMatrixOut,
     PermissionRow,
 )
-from app.models.audit import AuditLog
 
 router = APIRouter(prefix="/api/v1/mp/admin/audit", tags=["mp:admin-audit"])
 
@@ -65,41 +65,18 @@ async def list_audit(
     q: str | None = Query(default=None, max_length=160),
     date_from: datetime | None = Query(default=None),
     date_to: datetime | None = Query(default=None),
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=50, ge=1, le=200),
+    params: PageParams = Depends(page_params(default_size=50, max_size=200)),
 ) -> AuditLogList:
-    base: Select = select(AuditLog)
-    if action:
-        base = base.where(AuditLog.action == action)
-    if entity:
-        base = base.where(AuditLog.entity == entity)
-    if actor:
-        base = base.where(AuditLog.actor_email.ilike(f"%{actor.strip()}%"))
-    if q:
-        like = f"%{q.strip()}%"
-        base = base.where(
-            or_(
-                AuditLog.action.ilike(like),
-                AuditLog.actor_email.ilike(like),
-                AuditLog.entity_id.ilike(like),
-                AuditLog.entity.ilike(like),
-            )
-        )
-    if date_from:
-        base = base.where(AuditLog.created_at >= date_from)
-    if date_to:
-        base = base.where(AuditLog.created_at <= date_to)
-
-    total = (
-        await session.execute(select(func.count()).select_from(base.subquery()))
-    ).scalar_one()
-    rows = (
-        await session.execute(
-            base.order_by(AuditLog.created_at.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-        )
-    ).scalars().all()
+    repo = AuditLogRepository(session)
+    stmt = repo.search_query(
+        action=action,
+        entity=entity,
+        actor=actor,
+        q=q,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    rows, total = await repo.paginate(stmt, params)
 
     return AuditLogList(
         items=[
@@ -110,7 +87,7 @@ async def list_audit(
             )
             for r in rows
         ],
-        total=total, page=page, page_size=page_size,
+        total=total, page=params.page, page_size=params.page_size,
     )
 
 
@@ -118,15 +95,11 @@ async def list_audit(
 async def audit_meta(
     _: CurrentAdmin = _admin, session: AsyncSession = Depends(get_session)
 ) -> AuditMetaOut:
-    actions = (
-        await session.execute(select(AuditLog.action).distinct().order_by(AuditLog.action))
-    ).scalars().all()
-    entities = (
-        await session.execute(
-            select(AuditLog.entity).distinct().where(AuditLog.entity.is_not(None)).order_by(AuditLog.entity)
-        )
-    ).scalars().all()
-    return AuditMetaOut(actions=list(actions), entities=list(entities))
+    repo = AuditLogRepository(session)
+    return AuditMetaOut(
+        actions=await repo.distinct_actions(),
+        entities=await repo.distinct_entities(),
+    )
 
 
 @router.get("/permissions", response_model=PermissionMatrixOut)

@@ -20,6 +20,7 @@ from app.marketplace.constants import MpAudit, Principal, StaffRole, TicketStatu
 from app.marketplace.models import SupportTicket
 from app.marketplace.notify import notify_customer, notify_pandit
 from app.marketplace.principals import require_staff
+from app.marketplace.repositories import SupportTicketRepository
 from app.marketplace.schemas import (
     TicketAssign,
     TicketDetailOut,
@@ -67,10 +68,7 @@ async def list_tickets(
     session: AsyncSession = Depends(get_session),
     status: str | None = Query(default=None),
 ) -> list[TicketOut]:
-    stmt = select(SupportTicket).order_by(SupportTicket.created_at.desc()).limit(200)
-    if status:
-        stmt = stmt.where(SupportTicket.status == status)
-    rows = (await session.execute(stmt)).scalars().all()
+    rows = await SupportTicketRepository(session).recent(status=status)
     return [TicketOut(**await support.ticket_dict(session, t, with_opener=True)) for t in rows]
 
 
