@@ -12,7 +12,7 @@ import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { AField, AdminModal, selectClass, StatusDot } from "@/components/admin/kit";
+import { AField, AdminModal, selectClass, StatusBadge } from "@/components/admin/kit";
 
 type Draft = Partial<TestimonialAdmin>;
 
@@ -80,7 +80,7 @@ export default function AdminTestimonialsPage() {
                   <p className="line-clamp-2 text-sm text-muted">“{t.quote}”</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <StatusDot status={t.status} />
+                  <StatusBadge status={t.status} />
                   <button
                     onClick={() => setEditing(t)}
                     className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-forest"

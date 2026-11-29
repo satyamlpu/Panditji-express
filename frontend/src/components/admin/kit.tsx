@@ -86,26 +86,6 @@ export const selectClass =
 
 /* ── Status pills ──────────────────────────────────────────────────────── */
 
-/** Legacy content status pill (published/draft/…) — kept for existing pages. */
-export function StatusDot({ status }: { status: string }) {
-  const tone =
-    status === "published"
-      ? "bg-forest/10 text-forest"
-      : status === "draft"
-        ? "bg-sunshine/25 text-[#7a5a00]"
-        : "bg-surface-2 text-muted";
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-pill px-2.5 py-0.5 text-xs font-medium capitalize",
-        tone,
-      )}
-    >
-      {status}
-    </span>
-  );
-}
-
 type BadgeTone = "forest" | "gold" | "tomato" | "neutral" | "blue";
 const TONE_CLASS: Record<BadgeTone, string> = {
   forest: "bg-forest/10 text-forest",

@@ -9,7 +9,7 @@ import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { AField, AdminModal, StatusDot } from "@/components/admin/kit";
+import { AField, AdminModal, StatusBadge } from "@/components/admin/kit";
 import { cn } from "@/lib/utils";
 
 const STATUSES = ["all", "open", "assigned", "escalated", "resolved", "closed"];
@@ -102,7 +102,7 @@ function SupportInner() {
                     {t.assignee_email ? ` · @${t.assignee_email}` : ""}
                   </p>
                 </button>
-                <StatusDot status={t.status} />
+                <StatusBadge status={t.status} />
               </li>
             ))}
           </ul>
@@ -119,7 +119,7 @@ function SupportInner() {
         ) : (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <StatusDot status={d.status} />
+              <StatusBadge status={d.status} />
               <span className="text-muted">{d.opener_kind} · {d.opener_label}</span>
               {d.assignee_email && (
                 <span className="text-muted">· assigned @{d.assignee_email}</span>
