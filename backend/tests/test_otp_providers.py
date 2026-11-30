@@ -376,3 +376,29 @@ def test_dev_provider_ok_in_development():
         dev_otp_code="123456",
         dev_otp_allowed_numbers="+919000000001",
     ).validate_runtime()
+
+
+def test_beta_env_allows_dev_provider():
+    # "beta"/"staging" are non-production, so the internal beta backend may run
+    # the dev provider. It must NOT be treated as production (no boot refusal).
+    s = Settings(
+        app_env="beta",
+        otp_provider="dev",
+        dev_otp_code="123456",
+        dev_otp_allowed_numbers="+919000000001",
+    )
+    assert s.is_production is False
+    s.validate_runtime()  # does not raise
+
+
+def test_beta_env_requires_explicit_allowlist_not_wildcard():
+    # The wildcard "*" is a local/CI convenience; in a shared beta an explicit
+    # allowlist must still gate access (no accidental "any number").
+    s = Settings(
+        app_env="beta",
+        otp_provider="dev",
+        dev_otp_code="123456",
+        dev_otp_allowed_numbers="+919000000001",
+    )
+    assert s.dev_otp_allows("+919000000001") is True
+    assert s.dev_otp_allows("+919999999999") is False

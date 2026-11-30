@@ -21,6 +21,11 @@ venv/
 **/.env
 **/.env.local
 **/.env.*.local
+# Per-environment secret files (beta/staging DB URLs, provider creds). Keep only
+# .env.example templates in git; never commit a real connection string.
+**/.env.beta
+**/.env.staging
+**/.env.production
 
 # Databases / local data / uploads
 *.db

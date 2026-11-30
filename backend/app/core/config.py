@@ -30,7 +30,9 @@ class Settings(BaseSettings):
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
-    # App
+    # App. Only "production" is treated as production (fail-closed rules below);
+    # "development", "staging" and "beta" are all non-production, so the internal
+    # beta backend may run the dev OTP provider against an isolated beta database.
     app_env: str = "development"
     debug: bool = True
     app_name: str = "Pandit Ji Express"

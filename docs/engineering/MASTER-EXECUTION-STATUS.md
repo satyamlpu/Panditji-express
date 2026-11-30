@@ -70,6 +70,22 @@ A secure **dual-provider OTP architecture** is implemented on `feat/dual-otp-aut
   (HTTP mocked), prod fail-closed. Fixed a latent bug: the attempt counter was rolled back on
   a failed verify (401) and never enforced across requests — now committed before raising.
 
+**Workflow verification (end-to-end API tests, all passing on SQLite + CI PG):**
+customer registration, partner registration + lifecycle, KYC submission, CRM/partner
+admin approval, service discovery, booking lifecycle (create→assign→accept→complete),
+scheduled dispatch, and the payment sandbox are each covered by `test_marketplace.py`,
+`test_partner_lifecycle.py`, `test_partners_admin.py`, `test_marketplace_verification.py`,
+`test_discovery_enrichment.py`, `test_scheduled_dispatch.py`, `test_marketplace_finance.py`,
+`test_booking_preferred.py` (38 passing). The beta posture (`APP_ENV=beta` is
+non-production, dev provider allowed, explicit allowlist still gates) is covered in
+`test_otp_providers.py`.
+
+> ⚠️ **Deploy coupling (by design).** `OTP_PROVIDER` defaults to `dev`, and production
+> fails closed on `dev` or on `msg91` with missing creds — so **production will not boot
+> after this change until its Vercel env sets `OTP_PROVIDER=msg91` + all `MSG91_*`**.
+> Set them in the same window as merge/deploy. This is the intended no-silent-backdoor
+> behaviour, not a regression.
+
 **Still blocked on credentials (code is ready, config-only):**
 - **MSG91 activation (B-1)** — set `OTP_PROVIDER=msg91`, `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`,
   `MSG91_SENDER_ID`, `MSG91_DLT_TEMPLATE_ID` in Vercel, redeploy, verify (see the activation
@@ -172,9 +188,11 @@ regression — re-run the job.
 | B-6 | Shared **dev** DB (`backend/panditji.db` on :8099) is in an inconsistent migration state | Any dev | Local booking create 500s; fix = fresh `alembic upgrade head` + reseed |
 | B-7 | Isolated **beta/staging** Supabase DB for the internal OTP beta (separate `DATABASE_URL`) | User (Supabase dashboard) | Internal beta on the DEV OTP provider — config-driven + documented, not created without Supabase access |
 | B-8 | Expo/EAS login to build internal-testing APKs against the beta backend URL | User (Expo account) | Internal-beta APK distribution — surfaced, not faked |
+| B-9 | Local Android build toolchain — **no JDK, no configured Android SDK** on this workstation (only a stray Homebrew `sdkmanager`); apps use CNG | Any dev (install JDK 17 + Android SDK) | Local debug APK build — blocked; no APK produced/published |
 
-None of B-1…B-8 block the dual-OTP PR itself — the auth code is complete and CI-green; B-1/B-7/B-8
-are the credential/access steps to actually run MSG91 + the internal beta.
+None of B-1…B-9 block the dual-OTP PR itself — the auth code is complete and CI-green.
+B-1/B-7/B-8/B-9 are the credential/access/toolchain steps to run MSG91, stand up the
+isolated beta backend+DB, and build the internal-testing APKs.
 
 ---
 

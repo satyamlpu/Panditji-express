@@ -114,6 +114,14 @@ beta uses.
 
 ## 5. Runbook — MSG91 go-live (when credentials arrive)
 
+> ⚠️ **PRE-MERGE / PRE-DEPLOY (production will fail closed by design).** Because
+> `OTP_PROVIDER` defaults to `dev` and production refuses to boot on
+> `OTP_PROVIDER=dev` or on `msg91` with missing credentials, the production
+> backend **will not boot** after this change unless its Vercel env sets
+> `OTP_PROVIDER=msg91` **and** all `MSG91_*` creds. This is intentional (no silent
+> dev backdoor in prod). Set the vars below in the Production environment in the
+> **same change window** as merging/deploying this branch.
+
 1. In the MSG91 dashboard: create/confirm the DLT-approved OTP **flow template**;
    note the template id, the auth key, and the approved sender id.
 2. In **Vercel** (backend project) → Settings → Environment Variables, set for the
@@ -144,9 +152,45 @@ beta uses.
 5. Share `DEV_OTP_CODE` with authorized testers out-of-band; only allowlisted
    numbers can log in.
 
+> ⚠️ **Vercel preview as beta backend — env caveat.** A Vercel *preview*
+> deployment of this branch inherits the project's Preview/Production env. If the
+> project has only production env, the preview would run `OTP_PROVIDER=dev`
+> (the default) **against the production DATABASE_URL** — a dev-OTP backdoor on
+> prod data. Do **not** use a preview as the beta backend unless you first set
+> **Preview-scoped** env vars (`APP_ENV=beta`, an isolated beta `DATABASE_URL`,
+> `OTP_PROVIDER=dev`, `DEV_OTP_*`). Safer: a dedicated beta project/service with
+> its own env. Never point a DEV-OTP build at anything backed by the prod DB.
+
+## 7. Runbook — local debug APK (no paid EAS)
+
+A local Android debug build avoids EAS but needs a JDK + Android SDK:
+
+1. Install a JDK 17 (e.g. Temurin) and the Android SDK (platform + build-tools);
+   set `ANDROID_HOME`/`ANDROID_SDK_ROOT` and accept licenses (`sdkmanager
+   --licenses`).
+2. Per app: `EXPO_PUBLIC_API_BASE=<beta backend URL> npx expo prebuild -p android`
+   then `cd android && ./gradlew assembleDebug` → `app/build/outputs/apk/debug/`.
+3. Or, with an Expo account: `EXPO_PUBLIC_API_BASE=<beta URL> npx eas-cli build
+   -p android --profile preview` (cloud; may consume the free tier).
+
+> **Toolchain blocker (B-9).** This workstation has **no JDK and no configured
+> Android SDK** (only a stray Homebrew `sdkmanager`), and the apps use CNG (no
+> committed `android/`). A local debug APK cannot be built here until the JDK +
+> Android SDK are installed, or an Expo/EAS login is available. Surfaced, not
+> faked — no APK was produced and nothing was published to stores.
+
+## 8. User-action checklist (what only the user can do)
+
+| Action | Why | Blocker |
+|---|---|---|
+| Set `OTP_PROVIDER=msg91` + `MSG91_*` in **production** Vercel env before deploy | Prod fails closed otherwise (by design) | B-1 (MSG91 creds) |
+| Create a **2nd free Supabase project** for beta; `alembic upgrade head` to `de1035e6959b` on it; put its **session-pooler :5432** URL in a gitignored `backend/.env.beta` (never in chat) | Isolated beta DB — never reuse the prod DB/schema | B-7 |
+| Set **Preview-scoped** Vercel env (or a beta service): `APP_ENV=beta`, beta `DATABASE_URL`, `OTP_PROVIDER=dev`, `DEV_OTP_*` | Safe beta backend URL for the apps | B-7 |
+| Install JDK 17 + Android SDK **or** provide Expo/EAS login | Build internal-testing APKs | B-9 / B-8 |
+
 ---
 
-## 7. Tests
+## 9. Tests
 
 `backend/tests/test_otp_providers.py` (26 tests): provider selection; dev-provider
 security (allowlist rejection, expiry, attempt cap, rate limit, single-use, real
