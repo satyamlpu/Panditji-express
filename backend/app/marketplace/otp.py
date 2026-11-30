@@ -19,8 +19,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.marketplace.models import OtpCode
 
+# Kept as module-level fallbacks; the live values come from settings so an
+# operator can tune them per environment without a code change.
 OTP_TTL_MINUTES = 5
 MAX_VERIFY_ATTEMPTS = 5
+
+
+def _ttl_minutes() -> int:
+    return settings.otp_ttl_minutes or OTP_TTL_MINUTES
+
+
+def _max_attempts() -> int:
+    return settings.otp_max_verify_attempts or MAX_VERIFY_ATTEMPTS
 
 
 def _hash(phone: str, code: str) -> str:
@@ -35,14 +45,23 @@ def _hash(phone: str, code: str) -> str:
     return hmac.new(key, f"{phone}:{code}".encode(), hashlib.sha256).hexdigest()
 
 
-async def issue_otp(session: AsyncSession, phone: str, kind: str) -> str:
-    code = f"{secrets.randbelow(900000) + 100000}"
+async def issue_otp(
+    session: AsyncSession, phone: str, kind: str, *, code: str | None = None
+) -> str:
+    """Persist a new OTP for ``phone``/``kind`` and return the clear code.
+
+    ``code`` lets a provider supply a fixed value (the dev provider's configured
+    secret); when omitted a cryptographically random 6-digit code is generated.
+    The clear code is stored only as a keyed hash; expiry comes from settings.
+    """
+    if code is None:
+        code = f"{secrets.randbelow(900000) + 100000}"
     session.add(
         OtpCode(
             phone=phone,
             kind=kind,
             code_hash=_hash(phone, code),
-            expires_at=datetime.now(UTC) + timedelta(minutes=OTP_TTL_MINUTES),
+            expires_at=datetime.now(UTC) + timedelta(minutes=_ttl_minutes()),
         )
     )
     await session.flush()
@@ -67,7 +86,7 @@ async def verify_otp(session: AsyncSession, phone: str, kind: str, code: str) ->
     expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
     if expires <= datetime.now(UTC):
         return False
-    if row.attempts >= MAX_VERIFY_ATTEMPTS:
+    if row.attempts >= _max_attempts():
         return False
 
     row.attempts += 1

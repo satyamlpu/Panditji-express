@@ -29,7 +29,7 @@ async def _send_msg91(phone: str, code: str) -> bool:
         return False
     # MSG91 OTP/flow endpoint. The DLT template owns the message text; we pass
     # only the variable (the code) and the destination. Never log the code.
-    url = "https://control.msg91.com/api/v5/flow/"
+    url = f"{settings.msg91_base_url.rstrip('/')}/flow/"
     payload = {
         "template_id": settings.msg91_dlt_template_id,
         "sender": settings.msg91_sender_id,
@@ -41,7 +41,18 @@ async def _send_msg91(phone: str, code: str) -> bool:
                 url, json=payload, headers={"authkey": settings.msg91_auth_key}
             )
         if resp.status_code >= 400:
-            log.error("MSG91 send failed (%s)", resp.status_code)
+            log.error("MSG91 send failed (HTTP %s)", resp.status_code)
+            return False
+        # MSG91 returns HTTP 200 even for logical failures; the body carries the
+        # real outcome ({"type": "success"} vs {"type": "error", "message": ...}).
+        # Validate it so a rejected template/number is not treated as delivered.
+        try:
+            body = resp.json()
+        except ValueError:
+            log.error("MSG91 returned a non-JSON body (HTTP %s)", resp.status_code)
+            return False
+        if isinstance(body, dict) and str(body.get("type", "")).lower() == "error":
+            log.error("MSG91 rejected the request: %s", body.get("message", "unknown"))
             return False
         return True
     except Exception:

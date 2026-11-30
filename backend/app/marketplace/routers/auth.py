@@ -6,19 +6,57 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.errors import APIError, UnauthorizedError
 from app.core.ratelimit import rate_limit
 from app.db.session import get_session
 from app.marketplace.constants import MpAudit, PanditStatus, Principal
 from app.marketplace.models import Customer, Pandit
-from app.marketplace.otp import issue_otp, verify_otp
+from app.marketplace.otp_providers import get_otp_provider
 from app.marketplace.principals import client_ip, create_principal_token
-from app.marketplace.schemas import OtpRequest, OtpRequestOut, OtpVerify, TokenOut
-from app.marketplace.sms import send_otp_sms
+from app.marketplace.schemas import (
+    OtpRequest,
+    OtpRequestOut,
+    OtpResend,
+    OtpVerify,
+    TokenOut,
+)
 from app.services.audit import audit
 
 router = APIRouter(prefix="/api/v1/mp/auth", tags=["mp:auth"])
+
+# Request/resend budget: 5 per 10 minutes per (ip, phone).
+_OTP_REQUEST_LIMIT = 5
+_OTP_REQUEST_WINDOW = 600
+
+
+async def _rate_limit_otp(ip: str, phone: str) -> None:
+    if not await rate_limit(
+        f"mp_otp:{ip}:{phone}", _OTP_REQUEST_LIMIT, window_seconds=_OTP_REQUEST_WINDOW
+    ):
+        raise APIError(
+            "Too many OTP requests. Please wait a few minutes.",
+            code="rate_limited",
+            status_code=429,
+        )
+
+
+async def _issue_and_audit(
+    session: AsyncSession, phone: str, kind: str, ip: str, action: str
+) -> OtpRequestOut:
+    """Provider-agnostic issue + audit shared by request and resend."""
+    provider = get_otp_provider()
+    result = await provider.send(session, phone, kind)
+    await audit(
+        session,
+        action=action,
+        entity=kind,
+        entity_id=phone,
+        ip=ip,
+        meta={"provider": result.channel, "sms_sent": result.sent},
+    )
+    return OtpRequestOut(
+        message="OTP sent.", dev_code=result.dev_code, provider=result.channel
+    )
 
 
 @router.post("/otp/request", response_model=OtpRequestOut)
@@ -28,28 +66,24 @@ async def otp_request(
     session: AsyncSession = Depends(get_session),
 ) -> OtpRequestOut:
     ip = client_ip(request)
-    if not await rate_limit(f"mp_otp:{ip}:{payload.phone}", 5, window_seconds=600):
-        raise APIError(
-            "Too many OTP requests. Please wait a few minutes.",
-            code="rate_limited",
-            status_code=429,
-        )
     phone = payload.phone.strip()
-    code = await issue_otp(session, phone, payload.kind)
-    sent = await send_otp_sms(phone, code)
-    await audit(
-        session,
-        action=MpAudit.OTP_REQUEST,
-        entity=payload.kind,
-        entity_id=payload.phone,
-        ip=ip,
-        meta={"sms_sent": sent},
+    await _rate_limit_otp(ip, phone)
+    return await _issue_and_audit(
+        session, phone, payload.kind, ip, MpAudit.OTP_REQUEST
     )
-    # Return the code only in non-production AND when no provider delivered it —
-    # so dev stays testable but a configured SMS provider never echoes the code.
-    return OtpRequestOut(
-        message="OTP sent.",
-        dev_code=None if (settings.is_production or sent) else code,
+
+
+@router.post("/otp/resend", response_model=OtpRequestOut)
+async def otp_resend(
+    payload: OtpResend,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> OtpRequestOut:
+    ip = client_ip(request)
+    phone = payload.phone.strip()
+    await _rate_limit_otp(ip, phone)
+    return await _issue_and_audit(
+        session, phone, payload.kind, ip, MpAudit.OTP_REQUEST
     )
 
 
@@ -60,8 +94,14 @@ async def otp_verify(
     session: AsyncSession = Depends(get_session),
 ) -> TokenOut:
     phone = payload.phone.strip()
-    ok = await verify_otp(session, phone, payload.kind, payload.code.strip())
+    provider = get_otp_provider()
+    ok = await provider.verify(session, phone, payload.kind, payload.code.strip())
     if not ok:
+        # Persist the attempt increment BEFORE raising: the 401 makes the request
+        # session roll back, which would otherwise discard the bumped `attempts`
+        # and defeat the verification-attempt cap. Commit it in its own
+        # transaction so the counter survives the error.
+        await session.commit()
         raise UnauthorizedError("Invalid or expired OTP")
 
     if payload.kind == Principal.CUSTOMER:
