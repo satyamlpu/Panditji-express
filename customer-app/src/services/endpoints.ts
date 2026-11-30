@@ -10,6 +10,7 @@ const V1 = "/api/v1/mp";
 export const ENDPOINTS = {
   auth: {
     otpRequest: `${V1}/auth/otp/request`,
+    otpResend: `${V1}/auth/otp/resend`,
     otpVerify: `${V1}/auth/otp/verify`,
   },
   discovery: {

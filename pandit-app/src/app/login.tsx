@@ -45,6 +45,20 @@ export default function Login() {
     }
   }
 
+  async function resend() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await authService.resendOtp(phone.trim());
+      setDevCode(r.dev_code);
+      if (r.dev_code) setCode(r.dev_code);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not resend the code.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function verify() {
     setBusy(true);
     setError(null);
@@ -121,6 +135,7 @@ export default function Login() {
                 <FormInput label="Your name (optional)" icon="profile" value={name} onChangeText={setName} placeholder="Full name" />
                 <Button label="Verify & continue" onPress={verify} loading={busy} size="lg" />
                 <View style={{ height: spacing.md }} />
+                <Button label="Resend code" variant="ghost" onPress={resend} disabled={busy} />
                 <Button label="Change number" variant="ghost" onPress={() => setStep("phone")} />
               </>
             )}
