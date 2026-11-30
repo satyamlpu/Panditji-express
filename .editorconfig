@@ -1,0 +1,29 @@
+# EditorConfig — repo-wide editor defaults. https://editorconfig.org
+# Standardises charset / line endings / indentation across the monorepo so every
+# editor agrees, without overriding each sub-project's own lint/format/type
+# config (backend: ruff in backend/pyproject.toml, line-length 100; frontend +
+# Expo apps: ESLint + tsconfig per project). See docs/engineering/ARCHITECTURE.md.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+
+# Python — 4-space indent, ruff enforces a 100-col line length.
+[*.py]
+indent_size = 4
+max_line_length = 100
+
+# TypeScript / JavaScript / web + config files — 2-space indent.
+[*.{ts,tsx,js,jsx,mjs,cjs,json,css,scss,html,yml,yaml}]
+indent_size = 2
+
+[*.md]
+indent_size = 2
+trim_trailing_whitespace = false  # trailing spaces are meaningful in Markdown
+
+[Makefile]
+indent_style = tab
