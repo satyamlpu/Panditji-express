@@ -2,21 +2,18 @@
 
 from __future__ import annotations
 
-import uuid
-
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.admin_util import apply_thumbnail
 from app.api.deps import CurrentAdmin, client_ip, require_admin
 from app.api.serializers import category_out
 from app.core.constants import Audit, ContentStatus
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError
 from app.db.base import utcnow
 from app.db.session import get_session
 from app.models.category import Category
-from app.models.service import Service
+from app.repositories.category import CategoryRepository
 from app.schemas.category import CategoryCreate, CategoryOut, CategoryUpdate
 from app.schemas.common import MessageResponse
 from app.services.audit import audit
@@ -35,43 +32,25 @@ def _revalidate(bg: BackgroundTasks) -> None:
 
 
 async def _load(session: AsyncSession, category_id: str) -> Category:
-    try:
-        cid = uuid.UUID(category_id)
-    except ValueError:
-        raise NotFoundError("Category not found") from None
-    cat = (
-        await session.execute(select(Category).where(Category.id == cid))
-    ).scalar_one_or_none()
-    if cat is None:
-        raise NotFoundError("Category not found")
-    return cat
+    return await CategoryRepository(session).get_or_404(
+        category_id, message="Category not found"
+    )
 
 
-async def _slug_taken(session: AsyncSession, slug: str, exclude: uuid.UUID | None) -> bool:
-    stmt = select(Category.id).where(Category.slug == slug)
-    if exclude is not None:
-        stmt = stmt.where(Category.id != exclude)
-    return (await session.execute(stmt)).first() is not None
-
-
-async def _count_services(session: AsyncSession, cid: uuid.UUID) -> int:
-    return (
-        await session.execute(
-            select(func.count()).select_from(Service).where(Service.category_id == cid)
-        )
-    ).scalar_one()
+async def _count_services(session: AsyncSession, cid) -> int:
+    return await CategoryRepository(session).service_count(cid, published_only=False)
 
 
 @router.get("", response_model=list[CategoryOut])
 async def list_categories(
     session: AsyncSession = Depends(get_session),
 ) -> list[CategoryOut]:
-    cats = (
-        await session.execute(
-            select(Category).order_by(Category.sort_order.asc(), Category.name.asc())
-        )
-    ).scalars().all()
-    return [category_out(c, await _count_services(session, c.id)) for c in cats]
+    categories_repo = CategoryRepository(session)
+    cats = await categories_repo.list_all_ordered()
+    counts = await categories_repo.service_counts(
+        [c.id for c in cats], published_only=False
+    )
+    return [category_out(c, counts.get(c.id, 0)) for c in cats]
 
 
 @router.post("", response_model=CategoryOut, status_code=201)
@@ -82,7 +61,7 @@ async def create_category(
     admin: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> CategoryOut:
-    if await _slug_taken(session, payload.slug, exclude=None):
+    if await CategoryRepository(session).slug_taken(payload.slug, exclude=None):
         raise ConflictError(f"The slug '{payload.slug}' is already in use")
     cat = Category(
         slug=payload.slug,
@@ -150,7 +129,7 @@ async def update_category(
     if (
         "slug" in data
         and data["slug"] != cat.slug
-        and await _slug_taken(session, data["slug"], exclude=cat.id)
+        and await CategoryRepository(session).slug_taken(data["slug"], exclude=cat.id)
     ):
         raise ConflictError(f"The slug '{data['slug']}' is already in use")
 

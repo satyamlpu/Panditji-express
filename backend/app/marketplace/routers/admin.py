@@ -41,6 +41,7 @@ from app.marketplace.models import (
     VerificationDocument,
 )
 from app.marketplace.principals import client_ip, require_staff
+from app.marketplace.repositories import BookingRepository
 from app.marketplace.schemas import (
     AnalyticsDaily,
     AnalyticsOut,
@@ -288,10 +289,7 @@ async def list_bookings(
     session: AsyncSession = Depends(get_session),
     status: str | None = Query(default=None),
 ) -> list[BookingAdminOut]:
-    stmt = select(Booking).order_by(Booking.created_at.desc()).limit(200)
-    if status:
-        stmt = stmt.where(Booking.status == status)
-    rows = (await session.execute(stmt)).scalars().all()
+    rows = await BookingRepository(session).recent(status=status)
     return [await _booking_admin_out(session, b) for b in rows]
 
 

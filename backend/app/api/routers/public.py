@@ -9,11 +9,11 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import client_ip
-from app.api.serializers import service_public
+from app.api.serializers import category_ref, service_public
 from app.api.serializers import thumbnail as _thumb
 from app.core.config import settings
 from app.core.constants import ContentStatus
@@ -21,18 +21,21 @@ from app.core.errors import APIError, NotFoundError
 from app.core.ratelimit import rate_limit
 from app.db.session import get_session
 from app.marketplace.storage import StorageError, get_media_storage
-from app.models.banner import HomepageSection
-from app.models.category import Category
 from app.models.enquiry import BookingEnquiry
-from app.models.faq import Faq
-from app.models.location import Location, ServiceLocation
 from app.models.media import MediaAsset
-from app.models.page import Page
-from app.models.redirect import Redirect
 from app.models.release import AppRelease
 from app.models.service import Service
-from app.models.setting import Setting
-from app.models.testimonial import Testimonial
+from app.repositories.category import CategoryRepository
+from app.repositories.content import (
+    FaqRepository,
+    HomepageSectionRepository,
+    PageRepository,
+    RedirectRepository,
+    SettingRepository,
+    TestimonialRepository,
+)
+from app.repositories.location import LocationRepository
+from app.repositories.service import ServiceRepository
 from app.schemas.common import MessageResponse
 from app.schemas.enquiry import EnquiryCreate
 from app.schemas.public import (
@@ -132,23 +135,6 @@ def _truncate(text: str | None, length: int) -> str | None:
     return clean if len(clean) <= length else clean[: length - 1].rstrip() + "…"
 
 
-async def _category_ref(session: AsyncSession, service: Service):
-    if service.category_id is None:
-        return None
-    cat = (
-        await session.execute(
-            select(Category).where(
-                Category.id == service.category_id, Category.status == _PUBLISHED
-            )
-        )
-    ).scalar_one_or_none()
-    if cat is None:
-        return None
-    from app.api.serializers import category_ref
-
-    return category_ref(cat)
-
-
 def _service_card(service: Service) -> ServiceCardPublic:
     return ServiceCardPublic(
         slug=service.slug,
@@ -180,29 +166,27 @@ async def public_services(
     featured: bool | None = Query(default=None),
     q: str | None = Query(default=None),
 ) -> list[ServicePublicListItem]:
-    stmt = select(Service).where(Service.status == _PUBLISHED)
-    if category:
-        cat = (
-            await session.execute(
-                select(Category.id).where(
-                    Category.slug == category, Category.status == _PUBLISHED
-                )
-            )
-        ).scalar_one_or_none()
-        stmt = stmt.where(Service.category_id == cat) if cat else stmt.where(False)
-    if featured is not None:
-        stmt = stmt.where(Service.is_featured == featured)
-    if q:
-        like = f"%{q.strip()}%"
-        stmt = stmt.where(Service.title.ilike(like))
-    stmt = stmt.order_by(Service.sort_order.asc(), Service.title.asc())
+    services_repo = ServiceRepository(session)
+    categories_repo = CategoryRepository(session)
 
-    services = (await session.execute(stmt)).scalars().all()
+    category_id = None
+    if category:
+        category_id = await categories_repo.published_id_by_slug(category)
+
+    services = await services_repo.list_published(
+        category_id=category_id,
+        category_filtered=bool(category),
+        featured=featured,
+        q=q,
+    )
+    # One query for every referenced published category, instead of one per
+    # service (previously an N+1 across the catalogue).
+    cat_map = await categories_repo.published_map([s.category_id for s in services])
     out = []
     for s in services:
-        out.append(service_public(s, None))
-        # attach a published category ref if present
-        out[-1].category = await _category_ref(session, s)
+        item = service_public(s, None)
+        item.category = category_ref(cat_map.get(s.category_id))
+        out.append(item)
     return out
 
 
@@ -210,21 +194,12 @@ async def public_services(
 async def public_service_detail(
     slug: str, session: AsyncSession = Depends(get_session)
 ) -> ServiceDetailPublic:
-    service = (
-        await session.execute(
-            select(Service).where(Service.slug == slug, Service.status == _PUBLISHED)
-        )
-    ).scalar_one_or_none()
+    service = await ServiceRepository(session).get_published_by_slug(slug)
     if service is None:
         raise NotFoundError("Service not found")
 
-    faqs = (
-        await session.execute(
-            select(Faq)
-            .where(Faq.service_id == service.id, Faq.status == _PUBLISHED)
-            .order_by(Faq.sort_order.asc())
-        )
-    ).scalars().all()
+    faqs = await FaqRepository(session).list_for_service(service.id)
+    cat_map = await CategoryRepository(session).published_map([service.category_id])
 
     seo = SeoResolved(
         # Clean title; the frontend appends the brand suffix via its template.
@@ -249,7 +224,7 @@ async def public_service_detail(
         inclusions=service.inclusions or [],
         samagri=service.samagri or [],
         is_featured=service.is_featured,
-        category=await _category_ref(session, service),
+        category=category_ref(cat_map.get(service.category_id)),
         thumbnail=_thumb(service),
         title_hi=service.title_hi,
         faqs=[FaqPublic(question=f.question, answer=f.answer) for f in faqs],
@@ -261,32 +236,21 @@ async def public_service_detail(
 async def public_categories(
     session: AsyncSession = Depends(get_session),
 ) -> list[CategoryPublic]:
-    cats = (
-        await session.execute(
-            select(Category)
-            .where(Category.status == _PUBLISHED)
-            .order_by(Category.sort_order.asc(), Category.name.asc())
+    categories_repo = CategoryRepository(session)
+    cats = await categories_repo.list_published_ordered()
+    counts = await categories_repo.service_counts(
+        [c.id for c in cats], published_only=True
+    )
+    return [
+        CategoryPublic(
+            slug=c.slug,
+            name=c.name,
+            description=c.description,
+            service_count=counts.get(c.id, 0),
+            thumbnail=_thumb(c),
         )
-    ).scalars().all()
-    out = []
-    for c in cats:
-        count = (
-            await session.execute(
-                select(func.count())
-                .select_from(Service)
-                .where(Service.category_id == c.id, Service.status == _PUBLISHED)
-            )
-        ).scalar_one()
-        out.append(
-            CategoryPublic(
-                slug=c.slug,
-                name=c.name,
-                description=c.description,
-                service_count=count,
-                thumbnail=_thumb(c),
-            )
-        )
-    return out
+        for c in cats
+    ]
 
 
 @router.post("/enquiries", response_model=MessageResponse, status_code=201)
@@ -312,13 +276,7 @@ async def submit_enquiry(
     service_title = None
     service_id = None
     if payload.service_slug:
-        svc = (
-            await session.execute(
-                select(Service).where(
-                    Service.slug == payload.service_slug, Service.status == _PUBLISHED
-                )
-            )
-        ).scalar_one_or_none()
+        svc = await ServiceRepository(session).get_published_by_slug(payload.service_slug)
         if svc is not None:
             service_id = svc.id
             service_title = svc.title
@@ -343,21 +301,11 @@ async def submit_enquiry(
 async def public_category_detail(
     slug: str, session: AsyncSession = Depends(get_session)
 ) -> CategoryDetailPublic:
-    cat = (
-        await session.execute(
-            select(Category).where(Category.slug == slug, Category.status == _PUBLISHED)
-        )
-    ).scalar_one_or_none()
+    cat = await CategoryRepository(session).get_published_by_slug(slug)
     if cat is None:
         raise NotFoundError("Category not found")
 
-    services = (
-        await session.execute(
-            select(Service)
-            .where(Service.category_id == cat.id, Service.status == _PUBLISHED)
-            .order_by(Service.sort_order.asc(), Service.title.asc())
-        )
-    ).scalars().all()
+    services = await ServiceRepository(session).list_published_in_category(cat.id)
 
     return CategoryDetailPublic(
         slug=cat.slug,
@@ -378,57 +326,29 @@ async def public_category_detail(
 async def public_locations(
     session: AsyncSession = Depends(get_session),
 ) -> list[LocationListItem]:
-    locations = (
-        await session.execute(
-            select(Location)
-            .where(Location.status == _PUBLISHED)
-            .order_by(Location.sort_order.asc(), Location.city.asc())
+    locations_repo = LocationRepository(session)
+    locations = await locations_repo.list_published_ordered()
+    counts = await locations_repo.published_service_counts([loc.id for loc in locations])
+    return [
+        LocationListItem(
+            slug=loc.slug,
+            city=loc.city,
+            region=loc.region,
+            service_count=counts.get(loc.id, 0),
         )
-    ).scalars().all()
-    out = []
-    for loc in locations:
-        count = (
-            await session.execute(
-                select(func.count())
-                .select_from(ServiceLocation)
-                .join(Service, Service.id == ServiceLocation.service_id)
-                .where(
-                    ServiceLocation.location_id == loc.id,
-                    Service.status == _PUBLISHED,
-                )
-            )
-        ).scalar_one()
-        out.append(
-            LocationListItem(
-                slug=loc.slug, city=loc.city, region=loc.region, service_count=count
-            )
-        )
-    return out
+        for loc in locations
+    ]
 
 
 @router.get("/locations/{slug}", response_model=LocationDetailPublic)
 async def public_location_detail(
     slug: str, session: AsyncSession = Depends(get_session)
 ) -> LocationDetailPublic:
-    loc = (
-        await session.execute(
-            select(Location).where(Location.slug == slug, Location.status == _PUBLISHED)
-        )
-    ).scalar_one_or_none()
+    loc = await LocationRepository(session).get_published_by_slug(slug)
     if loc is None:
         raise NotFoundError("Location not found")
 
-    services = (
-        await session.execute(
-            select(Service)
-            .join(ServiceLocation, ServiceLocation.service_id == Service.id)
-            .where(
-                ServiceLocation.location_id == loc.id,
-                Service.status == _PUBLISHED,
-            )
-            .order_by(Service.sort_order.asc(), Service.title.asc())
-        )
-    ).scalars().all()
+    services = await ServiceRepository(session).list_published_in_location(loc.id)
 
     return LocationDetailPublic(
         slug=loc.slug,
@@ -452,13 +372,7 @@ async def public_homepage(
     session: AsyncSession = Depends(get_session),
 ) -> list[HomepageSectionPublic]:
     """Published homepage sections (hero, feature, cta, …), ordered."""
-    rows = (
-        await session.execute(
-            select(HomepageSection)
-            .where(HomepageSection.status == _PUBLISHED)
-            .order_by(HomepageSection.sort_order.asc())
-        )
-    ).scalars().all()
+    rows = await HomepageSectionRepository(session).list_published()
     return [
         HomepageSectionPublic(
             kind=b.kind,
@@ -478,13 +392,7 @@ async def public_homepage(
 async def public_testimonials(
     session: AsyncSession = Depends(get_session),
 ) -> list[TestimonialPublic]:
-    rows = (
-        await session.execute(
-            select(Testimonial)
-            .where(Testimonial.status == _PUBLISHED)
-            .order_by(Testimonial.sort_order.asc(), Testimonial.created_at.desc())
-        )
-    ).scalars().all()
+    rows = await TestimonialRepository(session).list_published()
     return [
         TestimonialPublic(
             author_name=t.author_name,
@@ -500,13 +408,7 @@ async def public_testimonials(
 @router.get("/faqs", response_model=list[FaqGroup])
 async def public_faqs(session: AsyncSession = Depends(get_session)) -> list[FaqGroup]:
     """Global FAQs (not attached to a specific service), grouped by topic."""
-    rows = (
-        await session.execute(
-            select(Faq)
-            .where(Faq.service_id.is_(None), Faq.status == _PUBLISHED)
-            .order_by(Faq.sort_order.asc())
-        )
-    ).scalars().all()
+    rows = await FaqRepository(session).list_global_published()
     groups: dict[str, list[FaqPublic]] = {}
     for f in rows:
         groups.setdefault(f.topic or "General", []).append(
@@ -519,11 +421,7 @@ async def public_faqs(session: AsyncSession = Depends(get_session)) -> list[FaqG
 async def public_page(
     slug: str, session: AsyncSession = Depends(get_session)
 ) -> PagePublic:
-    page = (
-        await session.execute(
-            select(Page).where(Page.slug == slug, Page.status == _PUBLISHED)
-        )
-    ).scalar_one_or_none()
+    page = await PageRepository(session).get_published_by_slug(slug)
     if page is None:
         raise NotFoundError("Page not found")
     return PagePublic(
@@ -553,12 +451,7 @@ _PUBLIC_SETTING_KEYS = (
 @router.get("/settings")
 async def public_settings(session: AsyncSession = Depends(get_session)) -> dict:
     """Site-wide settings the public layout needs (nav, footer, contact, SEO)."""
-    rows = (
-        await session.execute(
-            select(Setting).where(Setting.key.in_(_PUBLIC_SETTING_KEYS))
-        )
-    ).scalars().all()
-    return {row.key: row.value for row in rows}
+    return await SettingRepository(session).get_values(_PUBLIC_SETTING_KEYS)
 
 
 @router.get("/sitemap", response_model=list[SitemapEntry])
@@ -568,32 +461,13 @@ async def sitemap_entries(
     """Published, canonical URLs for the frontend's sitemap.xml."""
     entries: list[SitemapEntry] = []
 
-    services = (
-        await session.execute(
-            select(Service.slug, Service.updated_at).where(Service.status == _PUBLISHED)
-        )
-    ).all()
-    for slug, updated in services:
+    for slug, updated in await ServiceRepository(session).published_slugs_with_updated():
         entries.append(SitemapEntry(path=f"/puja-services/{slug}", lastmod=updated))
 
-    cats = (
-        await session.execute(
-            select(Category.slug, Category.updated_at).where(
-                Category.status == _PUBLISHED
-            )
-        )
-    ).all()
-    for slug, updated in cats:
+    for slug, updated in await CategoryRepository(session).published_slugs_with_updated():
         entries.append(SitemapEntry(path=f"/puja-categories/{slug}", lastmod=updated))
 
-    locs = (
-        await session.execute(
-            select(Location.slug, Location.updated_at).where(
-                Location.status == _PUBLISHED
-            )
-        )
-    ).all()
-    for slug, updated in locs:
+    for slug, updated in await LocationRepository(session).published_slugs_with_updated():
         entries.append(SitemapEntry(path=f"/locations/{slug}", lastmod=updated))
 
     return entries
@@ -603,9 +477,7 @@ async def sitemap_entries(
 async def resolve_redirect(
     path: str = Query(...), session: AsyncSession = Depends(get_session)
 ) -> RedirectOut | None:
-    row = (
-        await session.execute(select(Redirect).where(Redirect.from_path == path))
-    ).scalar_one_or_none()
+    row = await RedirectRepository(session).get_by_from_path(path)
     if row is None:
         return None
     return RedirectOut(to_path=row.to_path, status_code=row.status_code)

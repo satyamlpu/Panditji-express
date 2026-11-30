@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.admin_util import apply_status_timestamp, parse_uuid, queue_revalidate
@@ -12,9 +11,10 @@ from app.core.constants import Audit, ContentStatus
 from app.core.errors import ConflictError, NotFoundError
 from app.db.base import utcnow
 from app.db.session import get_session
-from app.models.location import Location, ServiceLocation
+from app.models.location import Location
 from app.models.redirect import Redirect
-from app.models.service import Service
+from app.repositories.location import LocationRepository
+from app.repositories.service import ServiceRepository
 from app.schemas.admin import (
     LocationCreate,
     LocationOut,
@@ -33,18 +33,7 @@ router = APIRouter(
 TAGS = ["locations"]
 
 
-async def _service_ids(session: AsyncSession, location_id) -> list[str]:
-    rows = (
-        await session.execute(
-            select(ServiceLocation.service_id).where(
-                ServiceLocation.location_id == location_id
-            )
-        )
-    ).scalars().all()
-    return [str(r) for r in rows]
-
-
-async def _out(session: AsyncSession, loc: Location) -> LocationOut:
+def _to_out(loc: Location, service_ids: list[str]) -> LocationOut:
     return LocationOut(
         id=str(loc.id),
         slug=loc.slug,
@@ -55,33 +44,32 @@ async def _out(session: AsyncSession, loc: Location) -> LocationOut:
         status=loc.status,
         seo_title=loc.seo_title,
         seo_description=loc.seo_description,
-        service_ids=await _service_ids(session, loc.id),
+        service_ids=service_ids,
         created_at=loc.created_at,
         updated_at=loc.updated_at,
     )
 
 
+async def _out(session: AsyncSession, loc: Location) -> LocationOut:
+    service_ids = await LocationRepository(session).service_ids(loc.id)
+    return _to_out(loc, service_ids)
+
+
 async def _load(session: AsyncSession, lid: str) -> Location:
-    row = (
-        await session.execute(
-            select(Location).where(Location.id == parse_uuid(lid, "Location"))
-        )
-    ).scalar_one_or_none()
-    if row is None:
-        raise NotFoundError("Location not found")
-    return row
+    return await LocationRepository(session).get_or_404(
+        parse_uuid(lid, "Location"), message="Location not found"
+    )
 
 
 @router.get("", response_model=list[LocationOut])
 async def list_locations(
     session: AsyncSession = Depends(get_session),
 ) -> list[LocationOut]:
-    rows = (
-        await session.execute(
-            select(Location).order_by(Location.sort_order.asc(), Location.city.asc())
-        )
-    ).scalars().all()
-    return [await _out(session, loc) for loc in rows]
+    locations_repo = LocationRepository(session)
+    rows = await locations_repo.list_all_ordered()
+    # One query for every location's service links instead of one per row.
+    ids_map = await locations_repo.service_ids_map([loc.id for loc in rows])
+    return [_to_out(loc, ids_map.get(loc.id, [])) for loc in rows]
 
 
 @router.post("", response_model=LocationOut, status_code=201)
@@ -92,10 +80,7 @@ async def create_location(
     admin: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> LocationOut:
-    exists = (
-        await session.execute(select(Location.id).where(Location.slug == payload.slug))
-    ).first()
-    if exists:
+    if await LocationRepository(session).slug_taken(payload.slug, exclude=None):
         raise ConflictError(f"The slug '{payload.slug}' is already in use")
     loc = Location(
         **payload.model_dump(),
@@ -137,14 +122,7 @@ async def update_location(
     old_slug = loc.slug
 
     if "slug" in data and data["slug"] != loc.slug:
-        clash = (
-            await session.execute(
-                select(Location.id).where(
-                    Location.slug == data["slug"], Location.id != loc.id
-                )
-            )
-        ).first()
-        if clash:
+        if await LocationRepository(session).slug_taken(data["slug"], exclude=loc.id):
             raise ConflictError(f"The slug '{data['slug']}' is already in use")
         session.add(
             Redirect(
@@ -182,25 +160,19 @@ async def set_location_services(
 ) -> LocationOut:
     """Replace the full set of services offered in this location."""
     loc = await _load(session, lid)
+    locations_repo = LocationRepository(session)
+    services_repo = ServiceRepository(session)
 
     # Clear existing links, then add the requested ones (validated).
-    existing = (
-        await session.execute(
-            select(ServiceLocation).where(ServiceLocation.location_id == loc.id)
-        )
-    ).scalars().all()
-    for link in existing:
+    for link in await locations_repo.list_service_links(loc.id):
         await session.delete(link)
     await session.flush()
 
     for sid in dict.fromkeys(payload.service_ids):  # de-duplicate, keep order
         service_uuid = parse_uuid(sid, "Service")
-        valid = (
-            await session.execute(select(Service.id).where(Service.id == service_uuid))
-        ).first()
-        if not valid:
+        if not await services_repo.exists(service_uuid):
             raise NotFoundError(f"Service {sid} not found")
-        session.add(ServiceLocation(location_id=loc.id, service_id=service_uuid))
+        locations_repo.add_service_link(loc.id, service_uuid)
     await session.flush()
     await audit(
         session,

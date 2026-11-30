@@ -93,6 +93,18 @@ async def _db() -> AsyncGenerator:
 
 
 @pytest_asyncio.fixture
+async def db_session() -> AsyncGenerator:
+    """A committing session for exercising repositories/services directly."""
+    async with TestSession() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
+
+
+@pytest_asyncio.fixture
 async def client() -> AsyncGenerator[AsyncClient, None]:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as c:
