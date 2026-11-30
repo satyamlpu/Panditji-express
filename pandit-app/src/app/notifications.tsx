@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { ScrollView, View } from "react-native";
-import { api } from "../lib/api";
+import { useResource } from "../hooks";
+import { notificationsService } from "../services";
+import { dateTime } from "../utils";
 import {
   Button,
   EmptyState,
@@ -12,15 +14,6 @@ import {
   type IconName,
 } from "../design";
 
-interface Notice {
-  id: string;
-  kind: string;
-  title: string;
-  body: string | null;
-  read: boolean;
-  created_at: string;
-}
-
 function iconFor(kind: string): IconName {
   if (/book|dispatch|offer|assign|request/i.test(kind)) return "pujas";
   if (/pay|payout|ledger|earn/i.test(kind)) return "earnings";
@@ -31,21 +24,13 @@ function iconFor(kind: string): IconName {
 
 export default function Notifications() {
   const colors = useColors();
-  const [items, setItems] = useState<Notice[] | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const { data: items, error: loadError, reload: load } = useResource(() => notificationsService.list());
   const [marking, setMarking] = useState(false);
-
-  const load = useCallback(() => {
-    api.get<Notice[]>("/api/v1/mp/partner/notifications").then(setItems).catch(() => setLoadError(true));
-  }, []);
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const markAll = async () => {
     setMarking(true);
     try {
-      await api.post("/api/v1/mp/partner/notifications/read-all");
+      await notificationsService.markAllRead();
       load();
     } catch {
       /* ignore — leave as-is */
@@ -55,7 +40,7 @@ export default function Notifications() {
   };
 
   if (!items) {
-    if (loadError) return <ErrorState body="Could not load notifications." onRetry={() => { setLoadError(false); load(); }} />;
+    if (loadError) return <ErrorState body="Could not load notifications." onRetry={load} />;
     return <Loading />;
   }
 
@@ -79,7 +64,7 @@ export default function Notifications() {
             body={n.body}
             read={n.read}
             icon={iconFor(n.kind)}
-            time={new Date(n.created_at).toLocaleString()}
+            time={dateTime(n.created_at)}
           />
         ))
       )}

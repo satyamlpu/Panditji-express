@@ -1,8 +1,8 @@
-import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api } from "../../lib/api";
+import { useFocusResource, useRefresh } from "../../hooks";
+import { notificationsService } from "../../services";
+import { dateTime } from "../../utils";
 import {
   AppHeader,
   EmptyState,
@@ -14,15 +14,6 @@ import {
   useStatusBarStyle,
   type IconName,
 } from "../../design";
-
-interface Notice {
-  id: string;
-  kind: string;
-  title: string;
-  body: string | null;
-  read: boolean;
-  created_at: string;
-}
 
 // Map backend notification kinds to a fitting vector icon.
 function iconFor(kind: string): IconName {
@@ -36,33 +27,16 @@ function iconFor(kind: string): IconName {
 export default function Notifications() {
   const colors = useColors();
   useStatusBarStyle("dark");
-  const [items, setItems] = useState<Notice[] | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const load = useCallback(
-    () => api.get<Notice[]>("/api/v1/mp/customer/notifications").then(setItems).catch(() => setItems([])),
-    [],
+  // On focus: load the list and mark everything read (fire-and-forget).
+  const { data: items, reload } = useFocusResource(
+    async () => {
+      const list = await notificationsService.list();
+      notificationsService.markAllRead().catch(() => {});
+      return list;
+    },
+    { fallback: [] },
   );
-
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      api
-        .get<Notice[]>("/api/v1/mp/customer/notifications")
-        .then((n) => active && setItems(n))
-        .catch(() => active && setItems([]));
-      api.post("/api/v1/mp/customer/notifications/read-all").catch(() => {});
-      return () => {
-        active = false;
-      };
-    }, []),
-  );
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }, [load]);
+  const { refreshing, onRefresh } = useRefresh(reload);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -85,7 +59,7 @@ export default function Notifications() {
               body={n.body}
               read={n.read}
               icon={iconFor(n.kind)}
-              time={new Date(n.created_at).toLocaleString()}
+              time={dateTime(n.created_at)}
             />
           ))
         )}

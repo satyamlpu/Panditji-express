@@ -1,7 +1,9 @@
 import { useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { ScrollView, View } from "react-native";
-import { api, ApiError } from "../../lib/api";
+import { ApiError } from "../../lib/api";
+import { useResource } from "../../hooks";
+import { supportService } from "../../services";
 import {
   Button,
   Card,
@@ -17,44 +19,20 @@ import {
   useColors,
 } from "../../design";
 
-interface Message {
-  author: string;
-  body: string;
-  at: string;
-}
-interface TicketDetail {
-  id: string;
-  ref: string;
-  subject: string;
-  status: string;
-  resolution: string | null;
-  messages: Message[];
-}
-
 export default function TicketDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useColors();
-  const [ticket, setTicket] = useState<TicketDetail | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const { data: ticket, error: loadError, reload: load, setData: setTicket } = useResource(() => supportService.getTicket(id));
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    api.get<TicketDetail>(`/api/v1/mp/customer/support/tickets/${id}`).then(setTicket).catch(() => setLoadError(true));
-  }, [id]);
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const send = async () => {
     if (reply.trim().length < 1) return;
     setSending(true);
     setReplyError(null);
     try {
-      const updated = await api.post<TicketDetail>(`/api/v1/mp/customer/support/tickets/${id}/reply`, {
-        body: reply.trim(),
-      });
+      const updated = await supportService.reply(id, reply.trim());
       setTicket(updated);
       setReply("");
     } catch (e) {

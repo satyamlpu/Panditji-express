@@ -2,8 +2,10 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { Image } from "expo-image";
-import { api, ApiError } from "../../lib/api";
+import { ApiError } from "../../lib/api";
 import { SAMAGRI, pujaImage } from "../../lib/catalog";
+import { bookingsService, discoveryService } from "../../services";
+import type { NearbyPandit, Service } from "../../types";
 import {
   AddToggle,
   Button,
@@ -26,27 +28,6 @@ import {
 
 // Demo location (Kanpur centre). A production app reads this from GPS/address.
 const KANPUR = { lat: 26.4499, lng: 80.3319 };
-
-interface Service {
-  slug: string;
-  title: string;
-  summary: string | null;
-  price_display: string;
-  duration_label: string | null;
-  thumbnail?: { url: string; thumb_url: string | null; alt: string | null } | null;
-}
-interface Pandit {
-  id: string;
-  name: string | null;
-  languages: string[];
-  distance_km: number;
-  rating_avg: number | null;
-  rating_count: number;
-  eta_minutes: number | null;
-  price_display: string | null;
-  experience_years: number | null;
-  specialisation: string | null;
-}
 
 type Mode = "immediate" | "scheduled";
 
@@ -77,7 +58,7 @@ export default function BookScreen() {
   const [slotKey, setSlotKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pandits, setPandits] = useState<Pandit[] | null>(null);
+  const [pandits, setPandits] = useState<NearbyPandit[] | null>(null);
   // When set, the customer has chosen a specific pandit; dispatch offers them
   // first and falls back to nearest-first if they decline.
   const [selectedPandit, setSelectedPandit] = useState<string | null>(null);
@@ -85,14 +66,15 @@ export default function BookScreen() {
   const days = useMemo(() => nextDays(5), []);
 
   useEffect(() => {
-    api
-      .get<Service[]>("/api/v1/mp/discovery/services")
-      .then((list) => setService(list.find((s) => s.slug === slug) ?? null));
+    discoveryService
+      .listServices()
+      .then((list) => setService(list.find((s) => s.slug === slug) ?? null))
+      .catch(() => setService(null));
   }, [slug]);
 
   useEffect(() => {
-    api
-      .get<Pandit[]>(`/api/v1/mp/discovery/pandits?service_slug=${slug}&lat=${KANPUR.lat}&lng=${KANPUR.lng}`)
+    discoveryService
+      .nearbyPandits(slug, KANPUR.lat, KANPUR.lng)
       .then(setPandits)
       .catch(() => setPandits([]));
   }, [slug]);
@@ -119,7 +101,7 @@ export default function BookScreen() {
     setBusy(true);
     setError(null);
     try {
-      const b = await api.post<{ id: string }>("/api/v1/mp/customer/bookings", {
+      const b = await bookingsService.create({
         service_slug: slug,
         mode,
         scheduled_at: scheduledAt(),

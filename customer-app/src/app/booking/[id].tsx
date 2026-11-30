@@ -1,7 +1,11 @@
 import { useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { api, ApiError } from "../../lib/api";
+import { ApiError } from "../../lib/api";
+import { usePolling } from "../../hooks";
+import { bookingsService } from "../../services";
+import { dateTime } from "../../utils";
+import type { BookingDetail as Booking, BookingEvent, Tracking } from "../../types";
 import {
   Avatar,
   Button,
@@ -23,19 +27,6 @@ const TERMINAL = ["completed", "no_partner_available", "expired", "rejected",
   "cancelled_customer", "cancelled_partner", "cancelled_platform"];
 const ASSIGNED = ["confirmed", "en_route", "arrived", "in_progress"];
 
-interface Booking {
-  id: string; code: string; status: string; service_title: string;
-  price_display: string; address_line: string;
-  assigned_pandit: { id: string; name: string | null } | null;
-}
-interface Tracking {
-  has_location: boolean; eta_minutes: number | null;
-  freshness_seconds: number | null; is_stale: boolean; pandit_name: string | null;
-}
-interface BookingEvent {
-  from_status: string | null; to_status: string; actor: string; reason: string | null; at: string;
-}
-
 export default function BookingDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useColors();
@@ -49,44 +40,31 @@ export default function BookingDetail() {
   const [reviewed, setReviewed] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const data = await api.get<Booking>(`/api/v1/mp/customer/bookings/${id}`);
+      const data = await bookingsService.get(id);
       setB(data);
       try {
-        setEvents(await api.get<BookingEvent[]>(`/api/v1/mp/customer/bookings/${id}/events`));
+        setEvents(await bookingsService.events(id));
       } catch {
         /* keep last events */
       }
-      if (ASSIGNED.includes(data.status)) {
-        setTrack(await api.get<Tracking>(`/api/v1/mp/customer/bookings/${id}/tracking`));
-      } else {
-        setTrack(null);
-      }
-      if (TERMINAL.includes(data.status) && timer.current) clearInterval(timer.current);
+      setTrack(ASSIGNED.includes(data.status) ? await bookingsService.tracking(id) : null);
     } catch {
       /* keep last state */
     }
   }, [id]);
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    refresh();
-    timer.current = setInterval(refresh, 4000);
-    return () => {
-      if (timer.current) clearInterval(timer.current);
-    };
-  }, [refresh]);
+  // Poll live until the booking reaches a terminal state, then stop.
+  usePolling(refresh, 4000, !b || !TERMINAL.includes(b.status));
 
   async function pay() {
     setBusy(true);
     setMsg(null);
     setErr(null);
     try {
-      const order = await api.post<{ provider_order_id: string }>(`/api/v1/mp/customer/bookings/${id}/pay`);
-      await api.post("/api/v1/mp/payments/mock/pay", { provider_order_id: order.provider_order_id });
+      await bookingsService.pay(id);
       setPaid(true);
       setMsg("Payment successful.");
       haptics.success();
@@ -103,7 +81,7 @@ export default function BookingDetail() {
     setMsg(null);
     setErr(null);
     try {
-      await api.post(`/api/v1/mp/customer/bookings/${id}/review`, { rating, comment });
+      await bookingsService.review(id, rating, comment);
       setReviewed(true);
       setMsg("Thanks for your review!");
       haptics.success();
@@ -118,7 +96,7 @@ export default function BookingDetail() {
     setBusy(true);
     setErr(null);
     try {
-      await api.post(`/api/v1/mp/customer/bookings/${id}/cancel`, { reason: "Changed plans" });
+      await bookingsService.cancel(id, "Changed plans");
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Could not cancel");
@@ -253,7 +231,7 @@ export default function BookingDetail() {
                 </Txt>
                 {e.reason ? <Txt variant="caption" color={colors.inkSecondary}>{e.reason}</Txt> : null}
                 <Txt variant="caption" color={colors.inkMuted} style={{ marginTop: 1 }}>
-                  {new Date(e.at).toLocaleString()}
+                  {dateTime(e.at)}
                 </Txt>
               </View>
             </View>

@@ -1,16 +1,14 @@
 import { router } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, ApiError } from "../../lib/api";
-import {
-  ACTIVE_STATES,
-  secondsLeft,
-  type Booking,
-  type Offer,
-  type Pandit,
-} from "../../lib/model";
+import { ApiError } from "../../lib/api";
+import { usePolling } from "../../hooks";
+import { bookingsService, offersService, partnerService } from "../../services";
+import { ACTIVE_STATES } from "../../constants";
+import { inr, rupees, secondsLeft } from "../../utils";
+import type { Booking, Offer, Pandit } from "../../types";
 import {
   Avatar,
   Button,
@@ -21,7 +19,6 @@ import {
   Loading,
   PriceDisplay,
   Rating,
-  
   StatusIndicator,
   TAB_BAR_SPACE,
   Txt,
@@ -33,12 +30,6 @@ import {
   haptics,
 } from "../../design";
 
-function rupees(display: string): number {
-  const n = parseInt(display.replace(/[^0-9]/g, ""), 10);
-  return Number.isFinite(n) ? n : 0;
-}
-const inr = (n: number) => "₹" + n.toLocaleString("en-IN");
-
 export default function Dashboard() {
   const colors = useColors();
   const [me, setMe] = useState<Pandit | null>(null);
@@ -49,44 +40,35 @@ export default function Dashboard() {
   const [acting, setActing] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [, setTick] = useState(0);
-  const poll = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const p = await api.get<Pandit>("/api/v1/mp/partner/profile");
+      const p = await partnerService.profile();
       if (p.status !== "approved") {
         router.replace("/onboard");
         return;
       }
       setMe(p);
 
-      const bookings = await api.get<Booking[]>("/api/v1/mp/partner/bookings");
+      const bookings = await bookingsService.list();
       setAll(bookings);
       const act = bookings.find((b) => ACTIVE_STATES.includes(b.status)) ?? null;
       setActive(act);
 
       if (p.availability === "online" && !act) {
-        setOffers(await api.get<Offer[]>("/api/v1/mp/partner/booking-requests"));
+        setOffers(await offersService.list());
       } else {
         setOffers([]);
-        if (p.availability === "online") await api.post("/api/v1/mp/partner/heartbeat");
+        if (p.availability === "online") await partnerService.heartbeat();
       }
     } catch {
       /* keep last good state; a 401 bounces to login */
     }
   }, []);
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    refresh();
-    poll.current = setInterval(refresh, 3000);
-    const sec = setInterval(() => setTick((n) => n + 1), 1000);
-    return () => {
-      if (poll.current) clearInterval(poll.current);
-      clearInterval(sec);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Poll the dashboard every 3s; tick once a second to re-render offer countdowns.
+  usePolling(refresh, 3000);
+  usePolling(() => setTick((n) => n + 1), 1000);
 
   async function toggleOnline() {
     if (!me) return;
@@ -94,7 +76,7 @@ export default function Dashboard() {
     setToggling(true);
     setErr(null);
     try {
-      const p = await api.patch<Pandit>("/api/v1/mp/partner/availability", { availability: next });
+      const p = await partnerService.setAvailability(next);
       setMe(p);
       haptics.success();
       refresh();
@@ -109,7 +91,7 @@ export default function Dashboard() {
     setActing(bookingId + action);
     setErr(null);
     try {
-      await api.post(`/api/v1/mp/partner/booking-requests/${bookingId}/${action}`);
+      await offersService.respond(bookingId, action);
       if (action === "accept") {
         haptics.success();
         router.push(`/job/${bookingId}`);

@@ -1,0 +1,46 @@
+import { api } from "../lib/api";
+import type { Address, Notice, Profile } from "../types";
+import { ENDPOINTS } from "./endpoints";
+
+export interface UpdateProfileInput {
+  name: string | null;
+  language: string | null;
+}
+
+export interface CreateAddressInput {
+  label: string | null;
+  line: string;
+  landmark: string | null;
+  instructions: string | null;
+  lat: number;
+  lng: number;
+}
+
+/** The customer's own account: profile, saved addresses, notifications. */
+export const profileService = {
+  get() {
+    return api.get<Profile>(ENDPOINTS.profile);
+  },
+  update(input: UpdateProfileInput) {
+    return api.patch<Profile>(ENDPOINTS.profile, input);
+  },
+};
+
+export const addressesService = {
+  list() {
+    return api.get<Address[]>(ENDPOINTS.addresses);
+  },
+  create(input: CreateAddressInput) {
+    return api.post<Address>(ENDPOINTS.addresses, input);
+  },
+};
+
+export const notificationsService = {
+  list() {
+    return api.get<Notice[]>(ENDPOINTS.notifications.list);
+  },
+  /** Fire-and-forget: marking read must never block or error the screen. */
+  markAllRead() {
+    return api.post(ENDPOINTS.notifications.readAll);
+  },
+};

@@ -1,9 +1,11 @@
 import { router } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, ApiError } from "../../lib/api";
+import { ApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { useResource } from "../../hooks";
+import { profileService } from "../../services";
 import {
   AppHeader,
   Avatar,
@@ -26,38 +28,24 @@ import {
   type IconName,
 } from "../../design";
 
-interface Me {
-  id: string;
-  phone: string;
-  name: string | null;
-  language: string | null;
-}
-
 export default function Profile() {
   const { signOut } = useAuth();
   const colors = useColors();
   useStatusBarStyle("dark");
-  const [me, setMe] = useState<Me | null>(null);
   const [name, setName] = useState("");
   const [language, setLanguage] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const loadProfile = useCallback(() => {
-    api
-      .get<Me>("/api/v1/mp/customer/profile")
-      .then((m) => {
-        setMe(m);
-        setName(m.name ?? "");
-        setLanguage(m.language ?? "");
-      })
-      .catch(() => setLoadError(true));
-  }, []);
-  useEffect(() => {
-    loadProfile();
-  }, [loadProfile]);
+  // Seed the editable form from each freshly loaded profile.
+  const { data: me, error: loadError, reload: loadProfile, setData: setMe } = useResource(
+    () => profileService.get(),
+    (m) => {
+      setName(m.name ?? "");
+      setLanguage(m.language ?? "");
+    },
+  );
 
   if (!me) {
     if (loadError) return <ErrorState body="Could not load your profile." onRetry={loadProfile} />;
@@ -71,7 +59,7 @@ export default function Profile() {
     setError(null);
     setSaved(false);
     try {
-      const updated = await api.patch<Me>("/api/v1/mp/customer/profile", {
+      const updated = await profileService.update({
         name: name.trim() || null,
         language: language.trim() || null,
       });

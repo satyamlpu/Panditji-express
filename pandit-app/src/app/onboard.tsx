@@ -1,9 +1,11 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { api, ApiError } from "../lib/api";
+import { ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { KANPUR, LANGUAGES, type Pandit, type Service } from "../lib/model";
+import { discoveryService, partnerService } from "../services";
+import { KANPUR, LANGUAGES } from "../constants";
+import type { Pandit, Service } from "../types";
 import {
   Button,
   Card,
@@ -41,8 +43,8 @@ export default function Onboard() {
     (async () => {
       try {
         const [p, svc] = await Promise.all([
-          api.get<Pandit>("/api/v1/mp/partner/profile"),
-          api.get<Service[]>("/api/v1/mp/discovery/services"),
+          partnerService.profile(),
+          discoveryService.listServices(),
         ]);
         if (p.status === "approved") {
           router.replace("/(tabs)");
@@ -79,7 +81,7 @@ export default function Onboard() {
     }
     setBusy(true);
     try {
-      const updated = await api.post<Pandit>("/api/v1/mp/partner/onboard", {
+      const updated = await partnerService.onboard({
         name: name.trim(),
         languages: langs,
         city: city.trim() || null,

@@ -1,8 +1,11 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { api, ApiError } from "../../lib/api";
-import { KANPUR, nextStep, type Booking } from "../../lib/model";
+import { ApiError } from "../../lib/api";
+import { usePolling } from "../../hooks";
+import { bookingsService } from "../../services";
+import { KANPUR, nextStep } from "../../constants";
+import type { Booking } from "../../types";
 import {
   Button,
   Card,
@@ -36,13 +39,12 @@ export default function Job() {
   const [sharing, setSharing] = useState(false);
   const [eta, setEta] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const poll = useRef<ReturnType<typeof setInterval> | null>(null);
   const locTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const frac = useRef(0);
 
   const refresh = useCallback(async () => {
     try {
-      const rows = await api.get<Booking[]>("/api/v1/mp/partner/bookings");
+      const rows = await bookingsService.list();
       const found = rows.find((x) => x.id === id) ?? null;
       if (!found) setNotFound(true);
       else setB(found);
@@ -51,15 +53,15 @@ export default function Job() {
     }
   }, [id]);
 
+  // Poll this booking every 4s.
+  usePolling(refresh, 4000);
+
+  // Stop any live-location sharing timer when leaving the screen.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    refresh();
-    poll.current = setInterval(refresh, 4000);
     return () => {
-      if (poll.current) clearInterval(poll.current);
       if (locTimer.current) clearInterval(locTimer.current);
     };
-  }, [refresh]);
+  }, []);
 
   const pingLocation = useCallback(async () => {
     if (!b) return;
@@ -67,7 +69,7 @@ export default function Job() {
     const lat = KANPUR.lat + (b.dest_lat - KANPUR.lat) * frac.current;
     const lng = KANPUR.lng + (b.dest_lng - KANPUR.lng) * frac.current;
     try {
-      const r = await api.post<{ eta_minutes: number }>("/api/v1/mp/partner/location", { lat, lng, accuracy_m: 20 });
+      const r = await bookingsService.pingLocation(lat, lng);
       setEta(r.eta_minutes);
     } catch {
       /* location only allowed while active; ignore otherwise */
@@ -91,7 +93,7 @@ export default function Job() {
     setBusy(true);
     setErr(null);
     try {
-      const updated = await api.post<Booking>(`/api/v1/mp/partner/bookings/${id}/status`, { to_status: to });
+      const updated = await bookingsService.advance(id, to);
       setB(updated);
       haptics.success();
       if (to === "completed" && locTimer.current) {
