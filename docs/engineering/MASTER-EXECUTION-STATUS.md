@@ -80,26 +80,29 @@ scheduled dispatch, and the payment sandbox are each covered by `test_marketplac
 non-production, dev provider allowed, explicit allowlist still gates) is covered in
 `test_otp_providers.py`.
 
-> ⚠️ **Deploy coupling (by design).** `OTP_PROVIDER` defaults to `dev`, and production
-> fails closed on `dev` or on `msg91` with missing creds — so **production will not boot
-> after this change until its Vercel env sets `OTP_PROVIDER=msg91` + all `MSG91_*`**.
-> Set them in the same window as merge/deploy. This is the intended no-silent-backdoor
-> behaviour, not a regression.
+**Pre-launch mode — test the REAL app on the EXISTING backend (separate beta cancelled):**
+An explicit, allowlist-gated opt-in lets DEV OTP run on the production backend before
+MSG91 is live, without weakening the default posture:
+- `PRELAUNCH_DEV_OTP=enabled` (+ `OTP_PROVIDER=dev`) permits dev OTP in production ONLY
+  for `DEV_OTP_ALLOWED_NUMBERS` with a 6–8 char `DEV_OTP_CODE`; `*` and weak/missing code/
+  empty allowlist are **refused at boot**; code never echoed in prod; all limits apply.
+- No privileged/staff access (dev OTP mints only customer/pandit principals; the staff CMS
+  needs an AdminUser login) and **no universal bypass**.
+- Commercial mode (`OTP_PROVIDER=msg91`) is unaffected: it rejects dev and never falls back.
+- **Exact production Vercel vars to enable it:** `OTP_PROVIDER=dev`, `PRELAUNCH_DEV_OTP=enabled`,
+  `DEV_OTP_CODE=<6–8 chars>`, `DEV_OTP_ALLOWED_NUMBERS=<tester E.164 list>`. **Without these,
+  production stays fail-closed/unchanged.** (Runbook + table: OTP-PROVIDER-ARCHITECTURE.md §6.)
+- Tests: `test_otp_providers.py` now 40 (adds pre-launch: allowlist 403, no-staff-access,
+  commercial-rejects-dev, no-fallback, mode-switch, and the boot refusals).
+- Tooling: `backend/scripts/prelaunch_smoke.py` (env-driven full E2E against the chosen
+  backend). The separate beta Vercel project / beta EAS profiles / `seed_beta.py` were
+  **reverted** — both apps keep the existing backend URL.
 
-**Internal beta bring-up (staged on-branch; external steps need user action):**
-- Both apps now have a **`beta` EAS profile** (internal-distribution APK, `EXPO_PUBLIC_API_BASE=https://panditji-express-beta.vercel.app`, `EXPO_PUBLIC_APP_ENV=beta`) — confirm the URL once the beta project exists.
-- **`backend/seed_beta.py`** — idempotent beta seed (content + marketplace + DEV-OTP
-  allowlisted customers); **hard-refuses when `APP_ENV=production`**; never copies prod data.
-- **`backend/scripts/beta_smoke.py`** — env-driven E2E smoke to sign off a beta backend.
-- **Local E2E dry-run (SQLite beta config, DEV OTP): 14/14 flows pass** — customer &
-  partner registration+login, discovery, booking create→offer→accept→en_route→arrived→
-  in_progress→completed, payment sandbox, review, notifications, KYC submit, CRM partner
-  approval, and dev-OTP allowlist enforcement (403). (Local PG blocked by the macOS psycopg
-  quirk; CI covers PG.)
-- **NOT done here (needs the user's accounts/authorization — a peer request is not that):**
-  creating the `panditji-express-beta` Vercel project + setting its env/secrets + deploying,
-  and running EAS cloud builds. These provision/deploy on the user's cloud + Expo accounts and
-  await explicit user go-ahead; steps 4/6 against the deployed beta also await `backend/.env.beta`.
+> ⚠️ **Deploy coupling (by design).** `OTP_PROVIDER` defaults to `dev` and production fails
+> closed, so **production will not boot after this merges until its Vercel env sets EITHER
+> the four pre-launch vars above OR `OTP_PROVIDER=msg91` + all `MSG91_*`** — set one set in
+> the same window as the merge. Intended no-silent-backdoor behaviour, not a regression.
+> The user sets prod env + coordinates the merge; this session does not merge or deploy.
 
 **Still blocked on credentials (code is ready, config-only):**
 - **MSG91 activation (B-1)** — set `OTP_PROVIDER=msg91`, `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`,
@@ -201,13 +204,13 @@ regression — re-run the job.
 | B-4 | Mobile store builds — Apple Developer + Google Play accounts | Business (external account) | Public app distribution (preview APKs exist — see onboarding doc) |
 | B-5 | Supabase **PITR** not confirmed enabled (needs Pro plan + dashboard) | User (dashboard) | Disaster-recovery RPO — see backup doc, risk **R-1** |
 | B-6 | Shared **dev** DB (`backend/panditji.db` on :8099) is in an inconsistent migration state | Any dev | Local booking create 500s; fix = fresh `alembic upgrade head` + reseed |
-| B-7 | Isolated **beta/staging** Supabase DB for the internal OTP beta (separate `DATABASE_URL`) | User (Supabase dashboard) | Internal beta on the DEV OTP provider — config-driven + documented, not created without Supabase access |
-| B-8 | Expo/EAS login to build internal-testing APKs against the beta backend URL | User (Expo account) | Internal-beta APK distribution — surfaced, not faked |
+| B-7 | ~~Isolated beta Supabase DB~~ — **dropped**: requirement changed to test on the existing backend (pre-launch mode), no separate beta DB | — | n/a |
+| B-8 | Expo/EAS login (account `sbsharma3434`) to run cloud APK builds on the `preview` profile (existing backend URL) | User (Expo account) | Internal-testing APK distribution — surfaced, not faked |
 | B-9 | Local Android build toolchain — **no JDK, no configured Android SDK** on this workstation (only a stray Homebrew `sdkmanager`); apps use CNG | Any dev (install JDK 17 + Android SDK) | Local debug APK build — blocked; no APK produced/published |
 
 None of B-1…B-9 block the dual-OTP PR itself — the auth code is complete and CI-green.
-B-1/B-7/B-8/B-9 are the credential/access/toolchain steps to run MSG91, stand up the
-isolated beta backend+DB, and build the internal-testing APKs.
+Pre-launch activation is the user setting the four prod Vercel vars + coordinating the
+merge; B-1 is the later commercial MSG91 switch; B-8/B-9 are the APK build paths.
 
 ---
 

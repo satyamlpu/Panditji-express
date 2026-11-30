@@ -1,19 +1,20 @@
-"""Beta end-to-end smoke test (DEV OTP) — run against a BETA backend only.
+"""Pre-launch end-to-end smoke test (DEV OTP) — run against the backend that has
+PRELAUNCH_DEV_OTP enabled (this project tests the real app on the EXISTING
+backend). Exercises the full customer + partner journey through real HTTP so the
+pre-launch gate can be signed off before handing APKs to testers. Reads config
+from env so no secret is hardcoded:
 
-Exercises the full customer + partner journey through real HTTP so an internal
-beta can be signed off before handing APKs to testers. Reads config from env so
-no secret is hardcoded:
-
-    BETA_BASE_URL   beta backend origin, e.g. https://panditji-express-beta.vercel.app
-    DEV_OTP_CODE    the beta DEV_OTP_CODE (server secret; never commit it)
-    BETA_CUSTOMER   an allowlisted customer test number   (default +919000012345)
-    BETA_PANDIT     an allowlisted APPROVED pandit number  (default +919000000001)
-    BETA_APPLICANT  an allowlisted SUBMITTED applicant     (default +919000000004)
+    API_BASE_URL    backend origin (default https://panditji-express2.vercel.app)
+    DEV_OTP_CODE    the server DEV_OTP_CODE (secret; never commit it)
+    TEST_CUSTOMER   an allowlisted customer test number   (default +919000012345)
+    TEST_PANDIT     an allowlisted APPROVED pandit number  (default +919000000001)
+    TEST_APPLICANT  an allowlisted SUBMITTED applicant     (default +919000000004)
     ADMIN_EMAIL / ADMIN_PASSWORD   a staff login for the CRM approval step
 
-Prereqs: run `alembic upgrade head` + `python seed_beta.py` against the beta DB,
-and ensure the three numbers are in DEV_OTP_ALLOWED_NUMBERS. Exits non-zero if
-any flow fails. NEVER point this at production.
+Prereqs: the backend has OTP_PROVIDER=dev + PRELAUNCH_DEV_OTP=enabled and the
+three numbers are in DEV_OTP_ALLOWED_NUMBERS with a strong DEV_OTP_CODE. This
+creates REAL records on the target backend's DB — track them for cleanup. Exits
+non-zero if any flow fails.
 """
 
 from __future__ import annotations
@@ -23,12 +24,12 @@ import sys
 
 import httpx
 
-ROOT = os.environ.get("BETA_BASE_URL", "http://127.0.0.1:8098").rstrip("/")
+ROOT = os.environ.get("API_BASE_URL", "https://panditji-express2.vercel.app").rstrip("/")
 MP = f"{ROOT}/api/v1/mp"
 CODE = os.environ.get("DEV_OTP_CODE", "")
-CUST = os.environ.get("BETA_CUSTOMER", "+919000012345")
-PANDIT = os.environ.get("BETA_PANDIT", "+919000000001")
-APPLICANT = os.environ.get("BETA_APPLICANT", "+919000000004")
+CUST = os.environ.get("TEST_CUSTOMER", "+919000012345")
+PANDIT = os.environ.get("TEST_PANDIT", "+919000000001")
+APPLICANT = os.environ.get("TEST_APPLICANT", "+919000000004")
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin@panditjiexpress.in")
 ADMIN_PW = os.environ.get("ADMIN_PASSWORD", "Admin!Pandit123")
 KANPUR = (26.4499, 80.3319)

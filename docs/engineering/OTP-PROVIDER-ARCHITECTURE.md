@@ -52,9 +52,11 @@ POST /api/v1/mp/auth/otp/verify   ─▶                                       �
 - Still persists a real OTP row, so expiry / attempt-cap / rate-limit / single-use
   all apply exactly as in production, and issues real JWTs.
 - `DEV_OTP_ECHO=true` returns the code in the request response (local/CI
-  convenience); set `false` in a shared beta so testers know the code out-of-band.
-- **Categorically refused in production** — both at startup (boot refusal) and
-  per-request (defence in depth).
+  convenience); **never echoed in production** regardless of this flag.
+- **Refused in production by default** — both at startup (boot refusal) and
+  per-request (defence in depth) — **unless** the explicit pre-launch gate
+  `PRELAUNCH_DEV_OTP=enabled` is set (see §4a). That gate is the ONLY way dev OTP
+  runs in production, and only for the explicit allowlist with a 6–8 char code.
 
 ### MSG91 provider (`OTP_PROVIDER=msg91`) — production
 - Issues a random 6-digit code, persists it, delivers it via MSG91's DLT **flow**
@@ -74,7 +76,8 @@ POST /api/v1/mp/auth/otp/verify   ─▶                                       �
 | `OTP_PROVIDER` | `dev` | Select the dev provider (non-production only). |
 | `DEV_OTP_CODE` | `4729` | The single code testers enter. Server secret. |
 | `DEV_OTP_ALLOWED_NUMBERS` | `+919000012345,+919000012346` | E.164 allowlist. `*` (any) is honoured ONLY outside production — use for local/CI, never beta. |
-| `DEV_OTP_ECHO` | `true` / `false` | Echo the code in the request response. `false` for a shared beta. |
+| `DEV_OTP_ECHO` | `true` / `false` | Echo the code in the request response (ignored/forced off in production). |
+| `PRELAUNCH_DEV_OTP` | `enabled` | **Production opt-in** for dev OTP (see §4a). Unset → prod stays fail-closed. |
 | `OTP_TTL_MINUTES` | `5` | OTP lifetime. |
 | `OTP_MAX_VERIFY_ATTEMPTS` | `5` | Wrong-code attempts before the OTP is locked. |
 | `OTP_RESEND_COOLDOWN_SECONDS` | `30` | Advisory resend cooldown (requests are also IP+phone rate-limited: 5 / 10 min). |
@@ -100,15 +103,38 @@ Enforced by `Settings.validate_runtime()` (runs at startup, `app/main.py`):
 
 1. `OTP_PROVIDER` must be `dev` or `msg91`, else **refuse to boot**.
 2. `APP_ENV=production` + `OTP_PROVIDER=dev` → **refuse to boot** (dev is a testing
-   backdoor; it must never serve production accounts).
+   backdoor; it must never serve production accounts) — **unless** the pre-launch
+   gate in §4a is set.
 3. `APP_ENV=production` + `OTP_PROVIDER=msg91` with any `MSG91_*` credential missing
    → **refuse to boot** (never silently disable OTP delivery).
 4. **Never** auto-falls back msg91 → dev; a misconfigured provider raises
    `otp_unavailable` (503), it does not degrade to a backdoor.
 
 `APP_ENV` values other than `production` (e.g. `development`, `staging`, `beta`) are
-non-production, so the dev provider is permitted there — this is what the internal
-beta uses.
+non-production, so the dev provider is permitted there.
+
+### 4a. Authorized PRE-LAUNCH mode (dev OTP on the production backend)
+
+This project tests the real app on the **existing production backend** before SMS
+billing is live. `PRELAUNCH_DEV_OTP=enabled` (plus `OTP_PROVIDER=dev`) is an
+explicit, auditable opt-in that permits dev OTP in production — **strictly gated**:
+
+- Serves **only** the explicit `DEV_OTP_ALLOWED_NUMBERS` (a `*` wildcard is
+  **rejected at boot** in production). Non-allowlisted numbers get **403** and
+  cannot authenticate.
+- Requires a **6–8 char `DEV_OTP_CODE`**; the app **refuses to boot** if the gate
+  is on but the code is weak/missing or the allowlist is empty/`*`.
+- The code is **never echoed** in production responses.
+- All limits apply: 5-min expiry, 5-attempt cap, 5/10-min rate limit, single-use.
+- Dev OTP mints only **customer/pandit** principals — it can never access the
+  staff/admin CMS (`/api/v1/auth/*`, `/api/v1/admin/*`), which require an
+  `AdminUser` email/password login. **No privileged/staff access, no universal
+  bypass.**
+- **Commercial mode is unaffected:** with `OTP_PROVIDER=msg91`, dev OTP is not used
+  even if this gate is set, and missing MSG91 creds still fail closed (no fallback).
+
+Unset / any value other than `enabled` → production is **exactly** as fail-closed
+as before this feature.
 
 ---
 
@@ -137,29 +163,38 @@ beta uses.
 4. Verify on production: `POST /api/v1/mp/auth/otp/request` for a real phone →
    the SMS arrives, the response does **not** contain `dev_code`, `provider` is
    `msg91`; then `/otp/verify` with the received code returns an `access_token`.
-5. Leave `OTP_PROVIDER=dev` only in the beta/staging environment.
+5. Going commercial replaces the pre-launch gate (§6): set these MSG91 vars and
+   remove `PRELAUNCH_DEV_OTP` (+ `OTP_PROVIDER=msg91`).
 
-## 6. Runbook — internal beta (DEV provider, isolated DB)
+## 6. Runbook — PRE-LAUNCH on the existing production backend
 
-1. Provision a **separate** beta Supabase project (NOT production) — **needs the
-   user's Supabase access (blocker B-7).** Do not point the beta at the prod DB.
-2. Beta backend env: `APP_ENV=staging`, `DATABASE_URL=<beta Supabase URL>`,
-   `OTP_PROVIDER=dev`, `DEV_OTP_CODE=<secret>`,
-   `DEV_OTP_ALLOWED_NUMBERS=<explicit tester numbers>`, `DEV_OTP_ECHO=false`.
-3. Run migrations on the beta DB: `alembic upgrade head`.
-4. Build internal-testing APKs with `EXPO_PUBLIC_API_BASE=<beta backend URL>` via
-   EAS — **needs Expo/EAS login (blocker B-8).**
-5. Share `DEV_OTP_CODE` with authorized testers out-of-band; only allowlisted
-   numbers can log in.
+Tests the real apps on the **existing** backend (`panditji-express2`) + its
+database, with dev OTP gated to a tester allowlist. **Exact production Vercel env
+vars** (backend project → Settings → Environment Variables, Production scope):
 
-> ⚠️ **Vercel preview as beta backend — env caveat.** A Vercel *preview*
-> deployment of this branch inherits the project's Preview/Production env. If the
-> project has only production env, the preview would run `OTP_PROVIDER=dev`
-> (the default) **against the production DATABASE_URL** — a dev-OTP backdoor on
-> prod data. Do **not** use a preview as the beta backend unless you first set
-> **Preview-scoped** env vars (`APP_ENV=beta`, an isolated beta `DATABASE_URL`,
-> `OTP_PROVIDER=dev`, `DEV_OTP_*`). Safer: a dedicated beta project/service with
-> its own env. Never point a DEV-OTP build at anything backed by the prod DB.
+| Var | Example value | Notes |
+|---|---|---|
+| `OTP_PROVIDER` | `dev` | selects the dev provider |
+| `PRELAUNCH_DEV_OTP` | `enabled` | the explicit opt-in gate (exact string) |
+| `DEV_OTP_CODE` | `Prl4Nch8` | **6–8 chars**, strong; share with testers out-of-band |
+| `DEV_OTP_ALLOWED_NUMBERS` | `+9190000XXXXX,+9190000YYYYY` | explicit E.164 tester numbers; **no `*`** |
+
+That is the whole change to turn it on. **Without these vars the production
+backend stays fail-closed/unchanged** (and, because `OTP_PROVIDER` defaults to
+`dev`, an unset `OTP_PROVIDER` in production refuses to boot until EITHER this gate
+OR the MSG91 vars in §5 are set — set one set in the same window as the merge).
+
+Steps:
+1. Set the four vars above in the production Vercel project; redeploy.
+2. Confirm boot + `GET /api/v1/public/services` 200; `POST /api/v1/mp/auth/otp/request`
+   for an allowlisted number → `provider: "dev"`, `dev_code: null`; verify with
+   `DEV_OTP_CODE` → `access_token`. A non-allowlisted number → **403**.
+3. Run `backend/scripts/prelaunch_smoke.py` against the backend
+   (`API_BASE_URL=https://panditji-express2.vercel.app`, `DEV_OTP_CODE=…`,
+   allowlisted `TEST_*` numbers) for the full E2E. It creates REAL records — track
+   them for cleanup.
+4. To go commercial later: set the §5 MSG91 vars and remove `PRELAUNCH_DEV_OTP`
+   (+ `OTP_PROVIDER=msg91`); no APK rebuild needed.
 
 ## 7. Runbook — local debug APK (no paid EAS)
 
@@ -168,10 +203,11 @@ A local Android debug build avoids EAS but needs a JDK + Android SDK:
 1. Install a JDK 17 (e.g. Temurin) and the Android SDK (platform + build-tools);
    set `ANDROID_HOME`/`ANDROID_SDK_ROOT` and accept licenses (`sdkmanager
    --licenses`).
-2. Per app: `EXPO_PUBLIC_API_BASE=<beta backend URL> npx expo prebuild -p android`
-   then `cd android && ./gradlew assembleDebug` → `app/build/outputs/apk/debug/`.
-3. Or, with an Expo account: `EXPO_PUBLIC_API_BASE=<beta URL> npx eas-cli build
-   -p android --profile preview` (cloud; may consume the free tier).
+2. Per app: `npx expo prebuild -p android` then `cd android && ./gradlew
+   assembleDebug` → `app/build/outputs/apk/debug/` (points at the existing backend
+   via the app's default `EXPO_PUBLIC_API_BASE`).
+3. Or, with an Expo account: `npx eas-cli build -p android --profile preview`
+   (cloud; the `preview` profile already targets `panditji-express2.vercel.app`).
 
 > **Toolchain blocker (B-9).** This workstation has **no JDK and no configured
 > Android SDK** (only a stray Homebrew `sdkmanager`), and the apps use CNG (no
@@ -183,18 +219,22 @@ A local Android debug build avoids EAS but needs a JDK + Android SDK:
 
 | Action | Why | Blocker |
 |---|---|---|
-| Set `OTP_PROVIDER=msg91` + `MSG91_*` in **production** Vercel env before deploy | Prod fails closed otherwise (by design) | B-1 (MSG91 creds) |
-| Create a **2nd free Supabase project** for beta; `alembic upgrade head` to `de1035e6959b` on it; put its **session-pooler :5432** URL in a gitignored `backend/.env.beta` (never in chat) | Isolated beta DB — never reuse the prod DB/schema | B-7 |
-| Set **Preview-scoped** Vercel env (or a beta service): `APP_ENV=beta`, beta `DATABASE_URL`, `OTP_PROVIDER=dev`, `DEV_OTP_*` | Safe beta backend URL for the apps | B-7 |
-| Install JDK 17 + Android SDK **or** provide Expo/EAS login | Build internal-testing APKs | B-9 / B-8 |
+| Set the four §6 pre-launch vars in **production** Vercel + redeploy + coordinate the merge | Turns on allowlisted dev OTP on the real backend | user (Vercel) |
+| Later: set `OTP_PROVIDER=msg91` + `MSG91_*` and drop `PRELAUNCH_DEV_OTP` | Commercial SMS OTP | B-1 (MSG91 creds) |
+| Run EAS cloud builds (account `sbsharma3434`) on the `preview` profile | Internal-distribution APKs on the existing backend | B-8 (Expo login / consumes free tier) |
+| Or install JDK 17 + Android SDK for a local debug APK | Build APKs locally | B-9 |
 
 ---
 
 ## 9. Tests
 
-`backend/tests/test_otp_providers.py` (26 tests): provider selection; dev-provider
+`backend/tests/test_otp_providers.py` (40 tests): provider selection; dev-provider
 security (allowlist rejection, expiry, attempt cap, rate limit, single-use, real
 JWT, echo on/off); MSG91 request/verify/resend/error paths (HTTP mocked, code never
 echoed); production fail-closed (dev rejected in prod, missing MSG91 creds →
-startup RuntimeError, invalid provider value → startup error). Runs on SQLite + (in
-CI) PostgreSQL.
+startup RuntimeError, invalid provider value → startup error); and **pre-launch
+mode** — allowlisted number authenticates, non-allowlisted → 403, dev token cannot
+reach the staff CMS, commercial mode rejects dev, missing MSG91 creds never fall
+back to dev, mode-switch preserves functionality, and boot refusals for a
+weak/missing code, empty allowlist or `*` while the gate is on. Runs on SQLite +
+(in CI) PostgreSQL.

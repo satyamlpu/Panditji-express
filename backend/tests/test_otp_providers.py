@@ -391,6 +391,179 @@ def test_beta_env_allows_dev_provider():
     s.validate_runtime()  # does not raise
 
 
+# ── Pre-launch mode: authorized DEV OTP on a PRODUCTION backend ──────────────
+# The dev provider is normally refused in production. PRELAUNCH_DEV_OTP=enabled
+# is an explicit, allowlist-gated opt-in. Default/unset stays fail-closed.
+def _prod_prelaunch(monkeypatch, *, allow="+919000012345", code="Prl4Nch8"):
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "otp_provider", "dev")
+    monkeypatch.setattr(settings, "prelaunch_dev_otp", "enabled")
+    monkeypatch.setattr(settings, "dev_otp_allowed_numbers", allow)
+    monkeypatch.setattr(settings, "dev_otp_code", code)
+
+
+def test_prelaunch_selects_dev_in_production(monkeypatch):
+    _prod_prelaunch(monkeypatch)
+    assert isinstance(get_otp_provider(), DevOtpProvider)
+
+
+async def test_prelaunch_allowlisted_number_authenticates(client: AsyncClient, monkeypatch):
+    _prod_prelaunch(monkeypatch, allow="+919000012345")
+    phone = "+919000012345"
+    r = await client.post(
+        "/api/v1/mp/auth/otp/request", json={"phone": phone, "kind": CUST}
+    )
+    assert r.status_code == 200
+    assert r.json()["provider"] == "dev"
+    # Never echo the code in production, even in pre-launch.
+    assert r.json()["dev_code"] is None
+    v = await client.post(
+        "/api/v1/mp/auth/otp/verify",
+        json={"phone": phone, "kind": CUST, "code": "Prl4Nch8"},
+    )
+    assert v.status_code == 200 and v.json()["access_token"]
+
+
+async def test_prelaunch_rejects_non_allowlisted_number(client: AsyncClient, monkeypatch):
+    # (a) a number outside the allowlist cannot authenticate.
+    _prod_prelaunch(monkeypatch, allow="+919000012345")
+    r = await client.post(
+        "/api/v1/mp/auth/otp/request",
+        json={"phone": "+919999999999", "kind": CUST},
+    )
+    assert r.status_code == 403
+    assert r.json()["error"]["code"] == "otp_not_allowed"
+
+
+async def test_prelaunch_dev_token_cannot_reach_staff_area(client: AsyncClient, monkeypatch):
+    # (b) a DEV-OTP session is a customer/pandit principal only — it can never
+    # access the staff/admin CMS (which requires an AdminUser login).
+    _prod_prelaunch(monkeypatch, allow="+919000012345")
+    await client.post(
+        "/api/v1/mp/auth/otp/request", json={"phone": "+919000012345", "kind": CUST}
+    )
+    v = await client.post(
+        "/api/v1/mp/auth/otp/verify",
+        json={"phone": "+919000012345", "kind": CUST, "code": "Prl4Nch8"},
+    )
+    token = v.json()["access_token"]
+    denied = await client.get(
+        "/api/v1/admin/services", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert denied.status_code == 401
+
+
+async def test_commercial_mode_rejects_dev(client: AsyncClient, monkeypatch):
+    # (c) with OTP_PROVIDER=msg91 the dev provider is not used even if the
+    # pre-launch gate happens to be set — the provider is msg91.
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "otp_provider", "msg91")
+    monkeypatch.setattr(settings, "prelaunch_dev_otp", "enabled")
+    monkeypatch.setattr(settings, "msg91_auth_key", "k")
+    monkeypatch.setattr(settings, "msg91_sender_id", "s")
+    monkeypatch.setattr(settings, "msg91_dlt_template_id", "t")
+    assert isinstance(get_otp_provider(), Msg91OtpProvider)
+
+
+async def test_commercial_missing_creds_never_falls_back_to_dev(
+    client: AsyncClient, monkeypatch
+):
+    # (d) msg91 selected + creds missing + pre-launch gate set → still fails
+    # closed as msg91 (503), NEVER silently uses the dev provider.
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "otp_provider", "msg91")
+    monkeypatch.setattr(settings, "prelaunch_dev_otp", "enabled")
+    monkeypatch.setattr(settings, "dev_otp_allowed_numbers", "+919000012345")
+    monkeypatch.setattr(settings, "dev_otp_code", "Prl4Nch8")
+    monkeypatch.setattr(settings, "msg91_auth_key", "")
+    monkeypatch.setattr(settings, "msg91_dlt_template_id", "")
+    r = await client.post(
+        "/api/v1/mp/auth/otp/request",
+        json={"phone": "+919000012345", "kind": CUST},
+    )
+    assert r.status_code == 503
+    assert r.json()["error"]["code"] == "otp_unavailable"
+
+
+async def test_mode_switch_preserves_functionality(client: AsyncClient, monkeypatch):
+    # (e) switching dev(prelaunch)→msg91 keeps the SAME flow working end to end.
+    # dev prelaunch issues a real JWT:
+    _prod_prelaunch(monkeypatch, allow="+919000012345")
+    await client.post(
+        "/api/v1/mp/auth/otp/request", json={"phone": "+919000012345", "kind": CUST}
+    )
+    v1 = await client.post(
+        "/api/v1/mp/auth/otp/verify",
+        json={"phone": "+919000012345", "kind": CUST, "code": "Prl4Nch8"},
+    )
+    assert v1.status_code == 200 and v1.json()["access_token"]
+    # msg91 (mocked) issues a real JWT through the identical endpoints:
+    monkeypatch.setattr(settings, "otp_provider", "msg91")
+    monkeypatch.setattr(settings, "sms_provider", "msg91")
+    monkeypatch.setattr(settings, "msg91_auth_key", "k")
+    monkeypatch.setattr(settings, "msg91_sender_id", "s")
+    monkeypatch.setattr(settings, "msg91_dlt_template_id", "t")
+    mock = _Msg91Mock(monkeypatch, body={"type": "success"})
+    phone = "+919000012346"
+    await client.post(
+        "/api/v1/mp/auth/otp/request", json={"phone": phone, "kind": CUST}
+    )
+    v2 = await client.post(
+        "/api/v1/mp/auth/otp/verify",
+        json={"phone": phone, "kind": CUST, "code": mock.captured_codes[-1]},
+    )
+    assert v2.status_code == 200 and v2.json()["access_token"]
+
+
+# ── Pre-launch config validation (fresh Settings, production) ────────────────
+def test_prod_prelaunch_enabled_boots():
+    _settings(
+        otp_provider="dev",
+        prelaunch_dev_otp="enabled",
+        dev_otp_code="Prl4Nch8",
+        dev_otp_allowed_numbers="+919000012345,+919000012346",
+    ).validate_runtime()
+
+
+def test_prod_dev_without_gate_still_forbidden():
+    with pytest.raises(RuntimeError, match="forbidden in production"):
+        _settings(
+            otp_provider="dev",
+            dev_otp_code="Prl4Nch8",
+            dev_otp_allowed_numbers="+919000012345",
+        ).validate_runtime()
+
+
+def test_prod_prelaunch_requires_strong_code():
+    with pytest.raises(RuntimeError, match="6 to 8 characters"):
+        _settings(
+            otp_provider="dev",
+            prelaunch_dev_otp="enabled",
+            dev_otp_code="123",
+            dev_otp_allowed_numbers="+919000012345",
+        ).validate_runtime()
+
+
+def test_prod_prelaunch_rejects_wildcard():
+    with pytest.raises(RuntimeError, match="must not contain"):
+        _settings(
+            otp_provider="dev",
+            prelaunch_dev_otp="enabled",
+            dev_otp_code="Prl4Nch8",
+            dev_otp_allowed_numbers="*",
+        ).validate_runtime()
+
+
+def test_prod_prelaunch_requires_allowlist():
+    with pytest.raises(RuntimeError, match="empty"):
+        _settings(
+            otp_provider="dev",
+            prelaunch_dev_otp="enabled",
+            dev_otp_code="Prl4Nch8",
+            dev_otp_allowed_numbers="",
+        ).validate_runtime()
+
+
 def test_beta_env_requires_explicit_allowlist_not_wildcard():
     # The wildcard "*" is a local/CI convenience; in a shared beta an explicit
     # allowlist must still gate access (no accidental "any number").

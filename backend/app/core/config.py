@@ -116,6 +116,14 @@ class Settings(BaseSettings):
     # Never auto-falls back between providers. See validate_runtime().
     otp_provider: str = "dev"
 
+    # PRE-LAUNCH authorization gate. The dev provider is normally REFUSED in
+    # production (fail-closed). Setting PRELAUNCH_DEV_OTP=enabled is an explicit,
+    # auditable opt-in that permits OTP_PROVIDER=dev to run in production for the
+    # DEV_OTP_ALLOWED_NUMBERS allowlist ONLY (strong code, all limits, no staff
+    # access, no wildcard). Unset/any-other-value → unchanged fail-closed. This
+    # never affects the commercial MSG91 mode, which still rejects dev.
+    prelaunch_dev_otp: str = ""
+
     # DEV provider. The accepted code is this server-side secret — NEVER
     # hardcoded in source and NEVER shipped in a mobile bundle. If it is unset
     # while the dev provider is selected, the provider refuses to operate.
@@ -207,12 +215,24 @@ class Settings(BaseSettings):
         """Parsed DEV_OTP_ALLOWED_NUMBERS (trimmed, non-empty entries)."""
         return [n.strip() for n in self.dev_otp_allowed_numbers.split(",") if n.strip()]
 
+    @property
+    def prelaunch_dev_otp_enabled(self) -> bool:
+        """Whether the explicit pre-launch dev-OTP gate is turned on."""
+        return self.prelaunch_dev_otp.strip().lower() == "enabled"
+
+    @property
+    def dev_otp_allowed_here(self) -> bool:
+        """Whether the dev OTP provider may operate in the current environment:
+        always outside production; in production ONLY behind the explicit
+        pre-launch gate."""
+        return (not self.is_production) or self.prelaunch_dev_otp_enabled
+
     def dev_otp_allows(self, phone: str) -> bool:
         """Whether the dev provider may serve ``phone``.
 
-        ``*`` is a wildcard honoured ONLY outside production (the dev provider is
-        refused in production regardless). Otherwise the number must match an
-        explicit allowlist entry exactly.
+        ``*`` is a wildcard honoured ONLY outside production (never in a
+        production pre-launch window — there the allowlist must be explicit).
+        Otherwise the number must match an explicit allowlist entry exactly.
         """
         allow = self.dev_otp_allowlist
         if "*" in allow and not self.is_production:
@@ -243,12 +263,36 @@ class Settings(BaseSettings):
                 "Set OTP_PROVIDER=dev (internal testing) or OTP_PROVIDER=msg91."
             )
         if self.is_production and provider == "dev":
-            # The dev provider is a testing backdoor (fixed secret code). It must
-            # never serve production accounts, and we never silently fall back.
-            raise RuntimeError(
-                "OTP_PROVIDER=dev is forbidden in production. Set "
-                "OTP_PROVIDER=msg91 with real MSG91 credentials."
-            )
+            # The dev provider is a testing backdoor (fixed secret code). It is
+            # forbidden in production UNLESS the explicit pre-launch gate is set —
+            # an auditable opt-in. We never silently fall back from msg91 to dev.
+            if not self.prelaunch_dev_otp_enabled:
+                raise RuntimeError(
+                    "OTP_PROVIDER=dev is forbidden in production. Either set "
+                    "OTP_PROVIDER=msg91 with real MSG91 credentials, or opt in "
+                    "explicitly with PRELAUNCH_DEV_OTP=enabled (allowlist-gated)."
+                )
+            # Pre-launch mode is authorized — refuse to boot unless it is SAFELY
+            # configured (strong code, explicit allowlist, no wildcard).
+            problems: list[str] = []
+            code = self.dev_otp_code.strip()
+            if not code:
+                problems.append("DEV_OTP_CODE is unset")
+            elif not (6 <= len(code) <= 8):
+                # The verify field accepts 4–8 chars; require 6–8 in prod so the
+                # pre-launch secret is harder to guess yet still submittable.
+                problems.append("DEV_OTP_CODE must be 6 to 8 characters")
+            allow = self.dev_otp_allowlist
+            if not allow:
+                problems.append("DEV_OTP_ALLOWED_NUMBERS is empty")
+            if "*" in allow:
+                problems.append("DEV_OTP_ALLOWED_NUMBERS must not contain '*'")
+            if problems:
+                raise RuntimeError(
+                    "PRELAUNCH_DEV_OTP=enabled in production but misconfigured: "
+                    + "; ".join(problems)
+                    + ". Fix or unset PRELAUNCH_DEV_OTP to stay fail-closed."
+                )
         if self.is_production and provider == "msg91":
             missing = [
                 name

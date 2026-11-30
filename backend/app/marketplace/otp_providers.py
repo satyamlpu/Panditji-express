@@ -86,8 +86,9 @@ class DevOtpProvider(OtpProvider):
     name = "dev"
 
     def _guard(self, phone: str) -> None:
-        if settings.is_production:
-            # Defence in depth; startup validation already blocks this.
+        if not settings.dev_otp_allowed_here:
+            # Production without the explicit pre-launch gate. Defence in depth;
+            # startup validation already blocks this.
             raise OtpConfigError("Dev OTP provider is disabled in production")
         if not settings.dev_otp_code.strip():
             raise OtpConfigError("DEV_OTP_CODE is not set; dev OTP disabled")
@@ -103,10 +104,12 @@ class DevOtpProvider(OtpProvider):
         # Persist a real OTP row using the configured secret as the code, so
         # expiry / attempt-limit / single-use all apply exactly as in prod.
         code = await issue_otp(session, phone, kind, code=settings.dev_otp_code.strip())
+        # Never echo the code in production, even in a pre-launch window.
+        echo = settings.dev_otp_echo and not settings.is_production
         return OtpSendResult(
             sent=False,
             channel=self.name,
-            dev_code=code if settings.dev_otp_echo else None,
+            dev_code=code if echo else None,
         )
 
     async def resend(self, session: AsyncSession, phone: str, kind: str) -> OtpSendResult:
@@ -153,7 +156,7 @@ def get_otp_provider() -> OtpProvider:
     never falls back to a different provider."""
     name = (settings.otp_provider or "").strip().lower()
     if name == "dev":
-        if settings.is_production:
+        if settings.is_production and not settings.prelaunch_dev_otp_enabled:
             raise OtpConfigError("OTP_PROVIDER=dev is forbidden in production")
         return DevOtpProvider()
     if name == "msg91":
