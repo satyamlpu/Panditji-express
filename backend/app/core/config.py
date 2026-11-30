@@ -30,7 +30,9 @@ class Settings(BaseSettings):
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
-    # App
+    # App. Only "production" is treated as production (fail-closed rules below);
+    # "development", "staging" and "beta" are all non-production, so the internal
+    # beta backend may run the dev OTP provider against an isolated beta database.
     app_env: str = "development"
     debug: bool = True
     app_name: str = "Pandit Ji Express"
@@ -103,13 +105,54 @@ class Settings(BaseSettings):
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
 
-    # SMS / OTP delivery provider: "none" (dev — code returned in the response),
-    # "console" (dev — code logged, not returned), or "msg91" (prod DLT). Live
-    # credentials come from the environment and a DLT-approved template.
+    # ── OTP authentication provider ──────────────────────────────────────────
+    # The OTP flow (phone → code → verify → JWT) is served by ONE env-selected
+    # provider. Switching providers is a backend env change only — no mobile
+    # rebuild — because both apps and the auth routes are provider-agnostic.
+    #   "dev"   — internal testing only. Accepts a server-configured secret code
+    #             (DEV_OTP_CODE) for an explicit allowlist of numbers
+    #             (DEV_OTP_ALLOWED_NUMBERS). REFUSED in production (fail-closed).
+    #   "msg91" — real SMS OTP via MSG91's DLT flow API (production).
+    # Never auto-falls back between providers. See validate_runtime().
+    otp_provider: str = "dev"
+
+    # PRE-LAUNCH authorization gate. The dev provider is normally REFUSED in
+    # production (fail-closed). Setting PRELAUNCH_DEV_OTP=enabled is an explicit,
+    # auditable opt-in that permits OTP_PROVIDER=dev to run in production for the
+    # DEV_OTP_ALLOWED_NUMBERS allowlist ONLY (strong code, all limits, no staff
+    # access, no wildcard). Unset/any-other-value → unchanged fail-closed. This
+    # never affects the commercial MSG91 mode, which still rejects dev.
+    prelaunch_dev_otp: str = ""
+
+    # DEV provider. The accepted code is this server-side secret — NEVER
+    # hardcoded in source and NEVER shipped in a mobile bundle. If it is unset
+    # while the dev provider is selected, the provider refuses to operate.
+    dev_otp_code: str = ""
+    # Comma-separated allowlist of E.164 numbers the dev provider will serve.
+    # Empty = dev provider disabled (fail-closed). The literal "*" allows any
+    # number and is honoured ONLY outside production (local/CI convenience).
+    dev_otp_allowed_numbers: str = ""
+    # Whether the dev provider echoes the code in the OTP-request response.
+    # Convenient for local/CI self-service; set false in a shared beta so testers
+    # must know DEV_OTP_CODE out-of-band. Always suppressed in production.
+    dev_otp_echo: bool = True
+
+    # OTP lifetime, verification-attempt cap and resend cooldown. Apply to every
+    # provider (dev + msg91); enforced server-side on the persisted OTP row.
+    otp_ttl_minutes: int = 5
+    otp_max_verify_attempts: int = 5
+    otp_resend_cooldown_seconds: int = 30
+
+    # SMS / OTP delivery transport used by the MSG91 provider. Live credentials
+    # come from the environment and a DLT-approved template. (The legacy
+    # SMS_PROVIDER switch below is retained for backward compatibility; the OTP
+    # provider is now selected by OTP_PROVIDER above.)
     sms_provider: str = "none"
     msg91_auth_key: str = ""
     msg91_sender_id: str = ""
     msg91_dlt_template_id: str = ""
+    # MSG91 flow/OTP API base. Overridable for a sandbox/mock endpoint in tests.
+    msg91_base_url: str = "https://control.msg91.com/api/v5"
 
     # Geo matching backend for dispatch eligibility. "haversine" scans in Python
     # (dev/SQLite, correct but O(n)); "postgis" uses an indexed ST_DWithin radius
@@ -168,6 +211,35 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @property
+    def dev_otp_allowlist(self) -> list[str]:
+        """Parsed DEV_OTP_ALLOWED_NUMBERS (trimmed, non-empty entries)."""
+        return [n.strip() for n in self.dev_otp_allowed_numbers.split(",") if n.strip()]
+
+    @property
+    def prelaunch_dev_otp_enabled(self) -> bool:
+        """Whether the explicit pre-launch dev-OTP gate is turned on."""
+        return self.prelaunch_dev_otp.strip().lower() == "enabled"
+
+    @property
+    def dev_otp_allowed_here(self) -> bool:
+        """Whether the dev OTP provider may operate in the current environment:
+        always outside production; in production ONLY behind the explicit
+        pre-launch gate."""
+        return (not self.is_production) or self.prelaunch_dev_otp_enabled
+
+    def dev_otp_allows(self, phone: str) -> bool:
+        """Whether the dev provider may serve ``phone``.
+
+        ``*`` is a wildcard honoured ONLY outside production (never in a
+        production pre-launch window — there the allowlist must be explicit).
+        Otherwise the number must match an explicit allowlist entry exactly.
+        """
+        allow = self.dev_otp_allowlist
+        if "*" in allow and not self.is_production:
+            return True
+        return phone.strip() in allow
+
+    @property
     def sync_database_url(self) -> str:
         """Synchronous URL for Alembic.
 
@@ -183,6 +255,80 @@ class Settings(BaseSettings):
         A production process may not boot while any security-critical secret is
         still its public default, and never with verbose error bodies on.
         """
+        # ── OTP provider (runs in EVERY environment: fail-closed selection) ───
+        provider = (self.otp_provider or "").strip().lower()
+        if provider not in ("dev", "msg91"):
+            raise RuntimeError(
+                f"OTP_PROVIDER={self.otp_provider!r} is invalid. "
+                "Set OTP_PROVIDER=dev (internal testing) or OTP_PROVIDER=msg91."
+            )
+        if self.is_production and provider == "dev":
+            # The dev provider is a testing backdoor (fixed secret code). It is
+            # forbidden in production UNLESS the explicit pre-launch gate is set —
+            # an auditable opt-in. We never silently fall back from msg91 to dev.
+            if not self.prelaunch_dev_otp_enabled:
+                raise RuntimeError(
+                    "OTP_PROVIDER=dev is forbidden in production. Either set "
+                    "OTP_PROVIDER=msg91 with real MSG91 credentials, or opt in "
+                    "explicitly with PRELAUNCH_DEV_OTP=enabled (allowlist-gated)."
+                )
+            # Pre-launch mode is authorized — refuse to boot unless it is SAFELY
+            # configured (strong code, explicit allowlist, no wildcard).
+            problems: list[str] = []
+            code = self.dev_otp_code.strip()
+            if not code:
+                problems.append("DEV_OTP_CODE is unset")
+            elif not (6 <= len(code) <= 8):
+                # The verify field accepts 4–8 chars; require 6–8 in prod so the
+                # pre-launch secret is harder to guess yet still submittable.
+                problems.append("DEV_OTP_CODE must be 6 to 8 characters")
+            allow = self.dev_otp_allowlist
+            if not allow:
+                problems.append("DEV_OTP_ALLOWED_NUMBERS is empty")
+            if "*" in allow:
+                problems.append("DEV_OTP_ALLOWED_NUMBERS must not contain '*'")
+            if problems:
+                raise RuntimeError(
+                    "PRELAUNCH_DEV_OTP=enabled in production but misconfigured: "
+                    + "; ".join(problems)
+                    + ". Fix or unset PRELAUNCH_DEV_OTP to stay fail-closed."
+                )
+        if self.is_production and provider == "msg91":
+            missing = [
+                name
+                for name, value in (
+                    ("MSG91_AUTH_KEY", self.msg91_auth_key),
+                    ("MSG91_SENDER_ID", self.msg91_sender_id),
+                    ("MSG91_DLT_TEMPLATE_ID", self.msg91_dlt_template_id),
+                )
+                if not value.strip()
+            ]
+            if missing:
+                raise RuntimeError(
+                    "OTP_PROVIDER=msg91 in production but required credentials "
+                    "are missing: " + ", ".join(missing) + ". Refusing to start "
+                    "rather than silently disabling OTP delivery."
+                )
+        if not self.is_production and provider == "dev":
+            # Not fatal in dev, but a misconfigured dev provider will reject every
+            # request at runtime — warn so it's obvious why.
+            log = logging.getLogger("panditji.config")
+            if not self.dev_otp_code.strip():
+                log.warning(
+                    "OTP_PROVIDER=dev but DEV_OTP_CODE is unset — the dev OTP "
+                    "provider will refuse every request until it is set."
+                )
+            if not self.dev_otp_allowlist:
+                log.warning(
+                    "OTP_PROVIDER=dev but DEV_OTP_ALLOWED_NUMBERS is empty — no "
+                    "number is authorised; every OTP request will be rejected."
+                )
+            elif "*" in self.dev_otp_allowlist:
+                log.warning(
+                    "DEV_OTP_ALLOWED_NUMBERS=* — the dev OTP provider will serve "
+                    "ANY number. Use an explicit allowlist outside local/CI."
+                )
+
         if not self.is_production:
             return
         insecure = [

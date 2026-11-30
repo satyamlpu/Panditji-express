@@ -16,9 +16,17 @@ class OtpRequest(BaseModel):
     kind: Kind
 
 
+class OtpResend(BaseModel):
+    phone: str = Field(min_length=6, max_length=20)
+    kind: Kind
+
+
 class OtpRequestOut(BaseModel):
     message: str
-    dev_code: str | None = None  # dev only; never populated in production
+    # Dev provider only, and only when echo is enabled; never populated in
+    # production and never by the MSG91 provider.
+    dev_code: str | None = None
+    provider: str | None = None  # which provider served the request
 
 
 class OtpVerify(BaseModel):
