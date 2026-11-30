@@ -86,6 +86,21 @@ non-production, dev provider allowed, explicit allowlist still gates) is covered
 > Set them in the same window as merge/deploy. This is the intended no-silent-backdoor
 > behaviour, not a regression.
 
+**Internal beta bring-up (staged on-branch; external steps need user action):**
+- Both apps now have a **`beta` EAS profile** (internal-distribution APK, `EXPO_PUBLIC_API_BASE=https://panditji-express-beta.vercel.app`, `EXPO_PUBLIC_APP_ENV=beta`) — confirm the URL once the beta project exists.
+- **`backend/seed_beta.py`** — idempotent beta seed (content + marketplace + DEV-OTP
+  allowlisted customers); **hard-refuses when `APP_ENV=production`**; never copies prod data.
+- **`backend/scripts/beta_smoke.py`** — env-driven E2E smoke to sign off a beta backend.
+- **Local E2E dry-run (SQLite beta config, DEV OTP): 14/14 flows pass** — customer &
+  partner registration+login, discovery, booking create→offer→accept→en_route→arrived→
+  in_progress→completed, payment sandbox, review, notifications, KYC submit, CRM partner
+  approval, and dev-OTP allowlist enforcement (403). (Local PG blocked by the macOS psycopg
+  quirk; CI covers PG.)
+- **NOT done here (needs the user's accounts/authorization — a peer request is not that):**
+  creating the `panditji-express-beta` Vercel project + setting its env/secrets + deploying,
+  and running EAS cloud builds. These provision/deploy on the user's cloud + Expo accounts and
+  await explicit user go-ahead; steps 4/6 against the deployed beta also await `backend/.env.beta`.
+
 **Still blocked on credentials (code is ready, config-only):**
 - **MSG91 activation (B-1)** — set `OTP_PROVIDER=msg91`, `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`,
   `MSG91_SENDER_ID`, `MSG91_DLT_TEMPLATE_ID` in Vercel, redeploy, verify (see the activation
