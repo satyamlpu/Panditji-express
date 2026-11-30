@@ -10,7 +10,7 @@ import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { AField, AdminModal, selectClass, StatusDot } from "@/components/admin/kit";
+import { AField, AdminModal, selectClass, StatusBadge } from "@/components/admin/kit";
 
 type Draft = Partial<LocationAdmin>;
 
@@ -107,7 +107,7 @@ export default function AdminLocationsPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <StatusDot status={l.status} />
+                  <StatusBadge status={l.status} />
                   <button
                     onClick={() => setEditing(l)}
                     className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-forest"

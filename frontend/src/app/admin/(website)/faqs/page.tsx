@@ -9,7 +9,7 @@ import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { AField, AdminModal, selectClass, StatusDot } from "@/components/admin/kit";
+import { AField, AdminModal, selectClass, StatusBadge } from "@/components/admin/kit";
 
 type Draft = Partial<FaqAdmin>;
 
@@ -76,7 +76,7 @@ export default function AdminFaqsPage() {
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <StatusDot status={f.status} />
+                  <StatusBadge status={f.status} />
                   <button
                     onClick={() => setEditing(f)}
                     className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-forest"

@@ -307,7 +307,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* ── D. Verified pandits ─────────────────────────────────────────────── */}
+      {/* ── D. Verified Panditjis ───────────────────────────────────────────── */}
       <section className="bg-bg">
         <div className="container-pad grid items-center gap-12 py-16 md:grid-cols-2 md:gap-14">
           <div className="relative order-last md:order-first">

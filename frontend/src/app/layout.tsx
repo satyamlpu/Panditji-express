@@ -26,7 +26,7 @@ const deva = Noto_Sans_Devanagari({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "Pandit Ji Express — Book pandits for authentic pujas",
+    default: "Pandit Ji Express — Book Panditjis for authentic pujas",
     template: "%s | Pandit Ji Express",
   },
   description:
