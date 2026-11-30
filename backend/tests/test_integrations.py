@@ -18,20 +18,22 @@ from app.marketplace.payment_providers import (
 )
 
 
-async def test_otp_dev_returns_code_when_no_provider(client: AsyncClient, monkeypatch):
-    monkeypatch.setattr(config.settings, "sms_provider", "none", raising=False)
+async def test_otp_dev_provider_returns_code(client: AsyncClient):
+    # Dev provider with echo on (conftest) → the code is returned so the local
+    # flow stays testable. See tests/test_otp_providers.py for the full matrix.
     r = await client.post(
         "/api/v1/mp/auth/otp/request",
         json={"phone": "+919000007000", "kind": "customer"},
     )
     assert r.status_code == 200
-    # Dev + no provider → code is returned so the flow stays testable.
     assert r.json()["dev_code"] is not None
+    assert r.json()["provider"] == "dev"
 
 
-async def test_otp_code_hidden_when_provider_delivers(client: AsyncClient, monkeypatch):
-    # "console" provider reports the code as delivered → it must NOT be echoed.
-    monkeypatch.setattr(sms.settings, "sms_provider", "console", raising=False)
+async def test_otp_code_hidden_when_echo_disabled(client: AsyncClient, monkeypatch):
+    # With echo off (a shared beta), the dev provider must NOT echo the code;
+    # the MSG91 provider never echoes it either.
+    monkeypatch.setattr(config.settings, "dev_otp_echo", False, raising=False)
     r = await client.post(
         "/api/v1/mp/auth/otp/request",
         json={"phone": "+919000007001", "kind": "customer"},

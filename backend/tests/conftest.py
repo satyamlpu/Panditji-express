@@ -15,6 +15,13 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 # production engine. Set before the app imports settings.
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./panditji_test.db")
 
+# OTP: the suite exercises the phone→OTP→JWT flow against the DEV provider. The
+# wildcard allowlist + fixed secret are local/CI conveniences (the dev provider
+# is categorically refused in production). Set before the app imports settings.
+os.environ.setdefault("OTP_PROVIDER", "dev")
+os.environ.setdefault("DEV_OTP_ALLOWED_NUMBERS", "*")
+os.environ.setdefault("DEV_OTP_CODE", "000000")
+
 from app.core.config import settings
 from app.core.constants import AdminStatus, ContentStatus, Role
 from app.core.security import hash_password
