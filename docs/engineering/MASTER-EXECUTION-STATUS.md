@@ -43,25 +43,53 @@ PR. Track 04 is intentionally held.
 | **01** | Backend architecture (FastAPI, services, domain) | `claude/refactor-backend-services-7f95a2` | `track01-backend` | — | 🟡 in progress |
 | **02** | Website & Admin-CRM frontend (Next.js) | `claude/refactor-frontend-components-89d62a` | `track02-frontend` | — | 🟡 in progress |
 | **03** | Mobile apps (Expo customer + pandit) | `claude/refactor-mobile-architecture-eee6b6` | `track03-mobile` | — | 🟡 in progress |
-| **04** | Integrations (OTP / payments / push delivery) | — | — | — | ⏸️ **held** (cross-cutting; needs real OTP/payment/push credentials) |
+| **04** | Integrations (OTP / payments / push delivery) | `feat/dual-otp-auth` (OTP sub-track) | this session | OTP: PR open | 🟢 **OTP auth code-complete** (dual-provider, env-selected, prod fail-closed; MSG91 activation still needs creds — B-1). Payments/push still held. |
 | **05** | Docs / CI / env / status (this track) | `claude/documentation-and-ci-476730` | this session | this PR | 🟢 PR open for review |
 
 > Branch/session/PR columns are the source of truth — update them as tracks land. Tracks 01–03
 > were still running when this doc was written, so their PR numbers are blank.
 
-### Why Track 04 is held
-Integrations is cross-cutting (it touches backend seams **and** both mobile apps) and is **blocked
-on external credentials**, not code:
-- **OTP / SMS** — MSG91 auth key + a DLT-approved template (`SMS_PROVIDER=msg91`). Until then
-  `SMS_PROVIDER=none` returns the code in the API response (dev) and `console` logs it.
+### Track 04 — OTP authentication (LANDED, code-complete)
+A secure **dual-provider OTP architecture** is implemented on `feat/dual-otp-auth`
+(full design: [`OTP-PROVIDER-ARCHITECTURE.md`](./OTP-PROVIDER-ARCHITECTURE.md)):
+
+- **One `OtpProvider` interface** (`backend/app/marketplace/otp_providers.py`) with
+  env selection `OTP_PROVIDER=dev|msg91`. Both mobile apps + the auth routes are
+  provider-agnostic — switching providers is a **backend env change only, no APK rebuild**.
+- **DEV provider** (internal testing): accepts a server-side secret `DEV_OTP_CODE` for an
+  explicit `DEV_OTP_ALLOWED_NUMBERS` allowlist. Issues REAL JWTs with REAL DB persistence;
+  enforces expiry, attempt cap, rate limit, single-use. The secret is **never** in source or
+  any mobile bundle, and the provider is **categorically refused in production**.
+- **MSG91 provider** (prepared, creds-later): request/deliver/verify/resend, provider-error
+  handling, response-body validation, rate limiting, secure env config. Code never echoed.
+- **Fail-closed production rules** (`settings.validate_runtime`, runs at startup): production
+  **refuses to boot** with `OTP_PROVIDER=dev`, or with `msg91` and any MSG91 credential missing;
+  **never** auto-falls back msg91→dev. Proven by tests + a live boot check.
+- **Tests:** `backend/tests/test_otp_providers.py` (26) — selection, dev-provider security
+  (allowlist/expiry/attempt-cap/rate-limit/single-use), MSG91 request/verify/resend/error
+  (HTTP mocked), prod fail-closed. Fixed a latent bug: the attempt counter was rolled back on
+  a failed verify (401) and never enforced across requests — now committed before raising.
+
+**Still blocked on credentials (code is ready, config-only):**
+- **MSG91 activation (B-1)** — set `OTP_PROVIDER=msg91`, `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`,
+  `MSG91_SENDER_ID`, `MSG91_DLT_TEMPLATE_ID` in Vercel, redeploy, verify (see the activation
+  runbook in the architecture doc). Credentials to be set in Vercel later.
+- **Isolated beta/staging DB (B-5-ish)** — the internal beta runs the DEV provider against a
+  SEPARATE `DATABASE_URL` (a beta Supabase instance), config-driven and documented. Creating/
+  pointing at a real beta DB needs the user's Supabase access — NOT faked.
+- **EAS internal-testing APK (B-6)** — building a testing APK against the beta backend URL
+  needs Expo/EAS login; surfaced, not faked.
+
+### Why the rest of Track 04 is held
+Payments and push delivery remain **blocked on external credentials**, not code:
 - **Payments** — Razorpay **live** keys + webhook secret (`PAYMENT_PROVIDER=razorpay`). The
   mock provider keeps the ledger/idempotency/webhook-verify flow identical in dev.
 - **Push delivery** — FCM/APNs credentials. The token **registry** (`mp_push_token`) already ships;
   only delivery is gated.
 
 The code **seams** for all three already exist (provider adapters in `backend/app/marketplace/`),
-so Track 04 becomes a config/credential task once the business supplies keys. Do not hardcode
-provider values.
+so the rest of Track 04 becomes a config/credential task once the business supplies keys. Do not
+hardcode provider values.
 
 ---
 
@@ -136,14 +164,17 @@ regression — re-run the job.
 
 | # | Blocker | Owner / needs | Affects |
 |---|---|---|---|
-| B-1 | Live OTP delivery — MSG91 auth key + DLT template | Business (external account) | Track 04, real customer/partner login SMS |
+| B-1 | Live OTP delivery — MSG91 auth key + DLT template (code **ready**; set `OTP_PROVIDER=msg91` + `MSG91_*` in Vercel, redeploy, verify) | Business (external account) → Vercel env | Track 04 MSG91 go-live, real customer/partner login SMS |
 | B-2 | Live payments — Razorpay live keys + webhook secret | Business (external account) | Track 04, real charges/payouts |
 | B-3 | Push **delivery** — FCM/APNs credentials | Business (external account) | Track 04, notification delivery (registry already ships) |
 | B-4 | Mobile store builds — Apple Developer + Google Play accounts | Business (external account) | Public app distribution (preview APKs exist — see onboarding doc) |
 | B-5 | Supabase **PITR** not confirmed enabled (needs Pro plan + dashboard) | User (dashboard) | Disaster-recovery RPO — see backup doc, risk **R-1** |
 | B-6 | Shared **dev** DB (`backend/panditji.db` on :8099) is in an inconsistent migration state | Any dev | Local booking create 500s; fix = fresh `alembic upgrade head` + reseed |
+| B-7 | Isolated **beta/staging** Supabase DB for the internal OTP beta (separate `DATABASE_URL`) | User (Supabase dashboard) | Internal beta on the DEV OTP provider — config-driven + documented, not created without Supabase access |
+| B-8 | Expo/EAS login to build internal-testing APKs against the beta backend URL | User (Expo account) | Internal-beta APK distribution — surfaced, not faked |
 
-None of B-1…B-4 block tracks 01/02/03 or this PR — they are credential steps for Track 04.
+None of B-1…B-8 block the dual-OTP PR itself — the auth code is complete and CI-green; B-1/B-7/B-8
+are the credential/access steps to actually run MSG91 + the internal beta.
 
 ---
 
