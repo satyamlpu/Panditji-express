@@ -4,6 +4,7 @@ import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { useI18n, type Locale } from "../../lib/i18n";
 import { useResource } from "../../hooks";
 import { profileService } from "../../services";
 import {
@@ -19,6 +20,7 @@ import {
   PressableScale,
   SectionHeader,
   TAB_BAR_SPACE,
+  ThemeSelector,
   Txt,
   spacing,
   radius,
@@ -31,6 +33,7 @@ import {
 export default function Profile() {
   const { signOut } = useAuth();
   const colors = useColors();
+  const { t } = useI18n();
   useStatusBarStyle("dark");
   const [name, setName] = useState("");
   const [language, setLanguage] = useState("");
@@ -69,7 +72,7 @@ export default function Profile() {
       setSaved(true);
       haptics.success();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not save your changes.");
+      setError(e instanceof ApiError ? e.message : t("couldNotSave"));
     } finally {
       setSaving(false);
     }
@@ -78,7 +81,7 @@ export default function Profile() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <SafeAreaView edges={["top"]} style={{ backgroundColor: colors.surface }}>
-        <AppHeader title="Profile" />
+        <AppHeader title={t("profile")} />
       </SafeAreaView>
       <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: TAB_BAR_SPACE, gap: spacing.md }}>
         {/* Identity */}
@@ -86,7 +89,7 @@ export default function Profile() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
             <Avatar name={me.name} size={56} />
             <View style={{ flex: 1 }}>
-              <Txt variant="h3">{me.name || "Add your name"}</Txt>
+              <Txt variant="h3">{me.name || t("addYourName")}</Txt>
               <Txt variant="callout" color={colors.inkSecondary}>
                 {me.phone}
               </Txt>
@@ -96,48 +99,66 @@ export default function Profile() {
 
         {/* Editable details */}
         <Card>
-          <SectionHeader title="Your details" />
+          <SectionHeader title={t("yourDetails")} />
           <FormInput
-            label="Name"
+            label={t("name")}
             icon="profile"
             value={name}
-            onChangeText={(t) => {
-              setName(t);
+            onChangeText={(v) => {
+              setName(v);
               setSaved(false);
             }}
-            placeholder="Your name"
+            placeholder={t("namePlaceholder")}
           />
           <FormInput
-            label="Preferred language"
+            label={t("preferredLanguage")}
             icon="language"
             value={language}
-            onChangeText={(t) => {
-              setLanguage(t);
+            onChangeText={(v) => {
+              setLanguage(v);
               setSaved(false);
             }}
-            placeholder="e.g. Hindi"
+            placeholder={t("hindi")}
           />
           {error ? <View style={{ marginBottom: spacing.md }}><InlineError message={error} /></View> : null}
           {saved ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: spacing.md }}>
               <Icon name="checkCircle" size={16} color={colors.success} />
               <Txt variant="callout" color={colors.success}>
-                Changes saved
+                {t("changesSaved")}
               </Txt>
             </View>
           ) : null}
-          <Button label={saving ? "Saving…" : "Save changes"} onPress={save} loading={saving} disabled={!dirty} />
+          <Button label={saving ? t("saving") : t("saveChanges")} onPress={save} loading={saving} disabled={!dirty} />
+        </Card>
+
+        {/* Appearance — Light / Dark / System (persisted, applies instantly) */}
+        <Card>
+          <SectionHeader title={t("appearance")} />
+          <ThemeSelector />
+          <Txt variant="caption" color={colors.inkMuted} style={{ marginTop: spacing.md }}>
+            {t("appearanceHint")}
+          </Txt>
+        </Card>
+
+        {/* Language — Hindi-first */}
+        <Card>
+          <SectionHeader title={t("language")} />
+          <LanguageSelector />
+          <Txt variant="caption" color={colors.inkMuted} style={{ marginTop: spacing.md }}>
+            {t("languageHint")}
+          </Txt>
         </Card>
 
         {/* Links */}
         <Card padded={false}>
-          <LinkRow icon="location" label="Saved addresses" onPress={() => router.push("/addresses")} first />
-          <LinkRow icon="support" label="Help & support" onPress={() => router.push("/support")} />
-          <LinkRow icon="alerts" label="Notifications" onPress={() => router.push("/(tabs)/notifications")} />
+          <LinkRow icon="location" label={t("savedAddresses")} onPress={() => router.push("/addresses")} first />
+          <LinkRow icon="support" label={t("helpSupport")} onPress={() => router.push("/support")} />
+          <LinkRow icon="alerts" label={t("notifications")} onPress={() => router.push("/(tabs)/notifications")} />
         </Card>
 
         <Button
-          label="Sign out"
+          label={t("signOut")}
           variant="outline"
           icon="signout"
           onPress={async () => {
@@ -149,6 +170,57 @@ export default function Profile() {
           Pandit Ji Express · Customer app
         </Txt>
       </ScrollView>
+    </View>
+  );
+}
+
+/** Two-way Hindi / English segmented control, wired to the persisted locale. */
+function LanguageSelector() {
+  const colors = useColors();
+  const { locale, setLocale, t } = useI18n();
+  const OPTIONS: { key: Locale; label: string }[] = [
+    { key: "hi", label: t("hindi") },
+    { key: "en", label: t("english") },
+  ];
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      style={{
+        flexDirection: "row",
+        backgroundColor: colors.surfaceAlt,
+        borderRadius: radius.pill,
+        borderWidth: 1,
+        borderColor: colors.border,
+        padding: 4,
+        gap: 4,
+      }}
+    >
+      {OPTIONS.map((o) => {
+        const active = locale === o.key;
+        return (
+          <PressableScale
+            key={o.key}
+            haptic="select"
+            scaleTo={0.97}
+            onPress={() => setLocale(o.key)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={o.label}
+            style={{
+              flex: 1,
+              minHeight: 40,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: radius.pill,
+              backgroundColor: active ? colors.primary : "transparent",
+            }}
+          >
+            <Txt variant="label" color={active ? colors.onPrimary : colors.inkSecondary}>
+              {o.label}
+            </Txt>
+          </PressableScale>
+        );
+      })}
     </View>
   );
 }

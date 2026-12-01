@@ -3,13 +3,14 @@ import { useCallback, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { ApiError } from "../../lib/api";
 import { usePolling } from "../../hooks";
+import { BookingTimeline } from "../../components";
 import { bookingsService } from "../../services";
-import { dateTime } from "../../utils";
 import type { BookingDetail as Booking, BookingEvent, Tracking } from "../../types";
 import {
   Avatar,
   Button,
   Card,
+  ErrorState,
   FormInput,
   Icon,
   InlineError,
@@ -40,11 +41,13 @@ export default function BookingDetail() {
   const [reviewed, setReviewed] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
       const data = await bookingsService.get(id);
       setB(data);
+      setLoadError(false);
       try {
         setEvents(await bookingsService.events(id));
       } catch {
@@ -52,7 +55,8 @@ export default function BookingDetail() {
       }
       setTrack(ASSIGNED.includes(data.status) ? await bookingsService.tracking(id) : null);
     } catch {
-      /* keep last state */
+      // Keep the last good state if we had one; otherwise surface a retry.
+      setLoadError(true);
     }
   }, [id]);
 
@@ -105,7 +109,10 @@ export default function BookingDetail() {
     }
   }
 
-  if (!b) return <Loading />;
+  if (!b) {
+    if (loadError) return <ErrorState body="We couldn't load this booking." onRetry={refresh} />;
+    return <Loading />;
+  }
 
   const dispatching = ["searching", "awaiting_acceptance"].includes(b.status);
   const assigned = ASSIGNED.includes(b.status);
@@ -218,24 +225,8 @@ export default function BookingDetail() {
       {/* History timeline */}
       {events.length > 0 ? (
         <Card>
-          <Txt variant="h3" style={{ marginBottom: spacing.md }}>History</Txt>
-          {events.map((e, i) => (
-            <View key={i} style={{ flexDirection: "row", gap: spacing.md }}>
-              <View style={{ alignItems: "center" }}>
-                <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary, marginTop: 4 }} />
-                {i < events.length - 1 ? <View style={{ width: 2, flex: 1, backgroundColor: colors.border, marginVertical: 2 }} /> : null}
-              </View>
-              <View style={{ flex: 1, paddingBottom: i < events.length - 1 ? spacing.md : 0 }}>
-                <Txt variant="callout" style={{ textTransform: "capitalize" }}>
-                  {e.to_status.replace(/_/g, " ")}
-                </Txt>
-                {e.reason ? <Txt variant="caption" color={colors.inkSecondary}>{e.reason}</Txt> : null}
-                <Txt variant="caption" color={colors.inkMuted} style={{ marginTop: 1 }}>
-                  {dateTime(e.at)}
-                </Txt>
-              </View>
-            </View>
-          ))}
+          <Txt variant="h3" style={{ marginBottom: spacing.lg }}>History</Txt>
+          <BookingTimeline events={events} />
         </Card>
       ) : null}
 

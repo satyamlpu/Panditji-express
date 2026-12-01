@@ -8,6 +8,7 @@ import {
   AppHeader,
   BookingCard,
   EmptyState,
+  ErrorState,
   SkeletonList,
   TAB_BAR_SPACE,
   spacing,
@@ -18,7 +19,7 @@ import {
 export default function Bookings() {
   const colors = useColors();
   useStatusBarStyle("dark");
-  const { data: bookings, reload } = useFocusResource(() => bookingsService.list(), { fallback: [] });
+  const { data: bookings, error, reload } = useFocusResource(() => bookingsService.list(), { fallback: [] });
   const { refreshing, onRefresh } = useRefresh(reload);
 
   return (
@@ -32,6 +33,11 @@ export default function Bookings() {
       >
         {bookings === null ? (
           <SkeletonList count={4} />
+        ) : error && bookings.length === 0 ? (
+          <ErrorState
+            body="We couldn't load your bookings. Check your connection and try again."
+            onRetry={reload}
+          />
         ) : bookings.length === 0 ? (
           <EmptyState
             icon="bookings"

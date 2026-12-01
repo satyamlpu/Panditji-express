@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { ApiError } from "../lib/api";
+import { FALLBACK_COORD } from "../lib/location";
 import { useResource } from "../hooks";
 import { addressesService } from "../services";
 import {
@@ -18,10 +19,6 @@ import {
   useColors,
   haptics,
 } from "../design";
-
-// The booking flow currently uses this Kanpur-centre demo coordinate; saved
-// addresses reuse it until GPS / geocoding is added (a later increment).
-const DEMO_COORD = { lat: 26.4499, lng: 80.3319 };
 
 export default function Addresses() {
   const colors = useColors();
@@ -45,8 +42,8 @@ export default function Addresses() {
         line: line.trim(),
         landmark: landmark.trim() || null,
         instructions: null,
-        lat: DEMO_COORD.lat,
-        lng: DEMO_COORD.lng,
+        lat: FALLBACK_COORD.lat,
+        lng: FALLBACK_COORD.lng,
       });
       setItems((prev) => [...(prev ?? []), created]);
       setLabel("");
@@ -77,7 +74,7 @@ export default function Addresses() {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.sm }}>
           <Icon name="location" size={13} color={colors.inkMuted} />
           <Txt variant="caption" color={colors.inkMuted}>
-            Location defaults to Kanpur centre until GPS is added.
+            Pin-point map location is coming soon — your typed address is used for now.
           </Txt>
         </View>
       </Card>

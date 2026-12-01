@@ -4,6 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export interface FocusResource<T> {
   /** Loaded value, or null while the first load is in flight. */
   data: T | null;
+  /**
+   * True when the most recent load failed. With `fallback` set the data is still
+   * populated with it, so a screen can distinguish a genuine error (offer retry)
+   * from a legitimately empty result (show an empty state).
+   */
+  error: boolean;
   /** Re-run the fetcher (used by pull-to-refresh). */
   reload: () => Promise<void>;
   setData: React.Dispatch<React.SetStateAction<T | null>>;
@@ -23,6 +29,7 @@ export function useFocusResource<T>(
   opts: { fallback?: T } = {},
 ): FocusResource<T> {
   const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState(false);
   const fetcherRef = useRef(fetcher);
   const fallbackRef = useRef(opts.fallback);
   useEffect(() => {
@@ -33,9 +40,15 @@ export function useFocusResource<T>(
   const run = useCallback(async (isActive: () => boolean) => {
     try {
       const d = await fetcherRef.current();
-      if (isActive()) setData(d);
+      if (isActive()) {
+        setData(d);
+        setError(false);
+      }
     } catch {
-      if (isActive() && fallbackRef.current !== undefined) setData(fallbackRef.current);
+      if (isActive()) {
+        setError(true);
+        if (fallbackRef.current !== undefined) setData(fallbackRef.current);
+      }
     }
   }, []);
 
@@ -51,5 +64,5 @@ export function useFocusResource<T>(
 
   const reload = useCallback(() => run(() => true), [run]);
 
-  return { data, reload, setData };
+  return { data, error, reload, setData };
 }
