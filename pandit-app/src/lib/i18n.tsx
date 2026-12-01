@@ -27,6 +27,28 @@ const en: Dict = {
   logout: "Log out",
   goOnline: "Go online",
   goOffline: "Go offline",
+  // Availability
+  youreOnline: "You're online",
+  youreOffline: "You're offline",
+  onABooking: "On a booking",
+  onlineHint: "Receiving booking requests nearby",
+  offlineHint: "Go online to start receiving requests",
+  busyHint: "Finish your active puja to change this",
+  // Incoming offer (flagship)
+  newRequest: "New booking request",
+  expiring: "Expiring",
+  toRespond: "to respond",
+  customerArea: "Customer area",
+  distance: "Distance",
+  requested: "Requested",
+  estimatedEarnings: "Est. earnings",
+  accept: "Accept",
+  decline: "Decline",
+  incomingRequests: "Incoming requests",
+  waitingForRequests: "Waiting for requests",
+  // Profile
+  appearance: "Appearance",
+  theme: "Theme",
 };
 
 const hi: Dict = {
@@ -44,6 +66,28 @@ const hi: Dict = {
   logout: "लॉग आउट",
   goOnline: "ऑनलाइन जाएँ",
   goOffline: "ऑफ़लाइन जाएँ",
+  // Availability
+  youreOnline: "आप ऑनलाइन हैं",
+  youreOffline: "आप ऑफ़लाइन हैं",
+  onABooking: "बुकिंग पर हैं",
+  onlineHint: "आस-पास की बुकिंग मिल रही हैं",
+  offlineHint: "अनुरोध पाने के लिए ऑनलाइन जाएँ",
+  busyHint: "बदलने के लिए पहले चल रही पूजा पूरी करें",
+  // Incoming offer (flagship)
+  newRequest: "नई बुकिंग अनुरोध",
+  expiring: "समाप्त हो रहा",
+  toRespond: "में जवाब दें",
+  customerArea: "ग्राहक क्षेत्र",
+  distance: "दूरी",
+  requested: "अनुरोध",
+  estimatedEarnings: "अनुमानित कमाई",
+  accept: "स्वीकारें",
+  decline: "अस्वीकारें",
+  incomingRequests: "आ रहे अनुरोध",
+  waitingForRequests: "अनुरोध की प्रतीक्षा",
+  // Profile
+  appearance: "दिखावट",
+  theme: "थीम",
 };
 
 const DICTS: Record<Locale, Dict> = { en, hi };

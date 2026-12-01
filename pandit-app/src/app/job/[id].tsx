@@ -40,7 +40,6 @@ export default function Job() {
   const [eta, setEta] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const locTimer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const frac = useRef(0);
 
   const refresh = useCallback(async () => {
     try {
@@ -63,13 +62,15 @@ export default function Job() {
     };
   }, []);
 
+  // Live location uses the existing partner heartbeat mechanism. Real device
+  // GPS + the map arrive on a separate track; until then we honestly report a
+  // fixed preview point (the launch-region base) rather than FAKING movement
+  // toward the customer. The ETA that comes back is a real server estimate from
+  // that point.
   const pingLocation = useCallback(async () => {
     if (!b) return;
-    frac.current = Math.min(1, frac.current + 0.25);
-    const lat = KANPUR.lat + (b.dest_lat - KANPUR.lat) * frac.current;
-    const lng = KANPUR.lng + (b.dest_lng - KANPUR.lng) * frac.current;
     try {
-      const r = await bookingsService.pingLocation(lat, lng);
+      const r = await bookingsService.pingLocation(KANPUR.lat, KANPUR.lng);
       setEta(r.eta_minutes);
     } catch {
       /* location only allowed while active; ignore otherwise */
@@ -127,7 +128,7 @@ export default function Job() {
   const currentIdx = FLOW.findIndex((f) => f.status === b.status);
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.huge, gap: spacing.md }}>
       <Card>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: spacing.sm }}>
           <Txt variant="h2" style={{ flex: 1 }}>
@@ -205,9 +206,9 @@ export default function Job() {
               <Txt variant="caption" color={colors.inkSecondary} style={{ marginTop: 3 }}>
                 {sharing
                   ? eta != null
-                    ? `Customer sees ~${eta} min ETA`
+                    ? `Customer sees ~${eta} min ETA · preview point until live GPS`
                     : "Updating the customer's tracking…"
-                  : "Lets the customer track your arrival (demo position)."}
+                  : "Lets the customer track your arrival. Uses a preview point until live GPS is enabled."}
               </Txt>
             </View>
             <View style={{ width: 110 }}>

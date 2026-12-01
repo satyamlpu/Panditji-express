@@ -1,14 +1,14 @@
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
-import { useResource } from "../hooks";
+import { RefreshControl, ScrollView, View } from "react-native";
+import { useResource, useRefresh } from "../hooks";
 import { notificationsService } from "../services";
 import { dateTime } from "../utils";
 import {
   Button,
   EmptyState,
   ErrorState,
-  Loading,
   NotificationCard,
+  SkeletonList,
   spacing,
   useColors,
   type IconName,
@@ -25,6 +25,7 @@ function iconFor(kind: string): IconName {
 export default function Notifications() {
   const colors = useColors();
   const { data: items, error: loadError, reload: load } = useResource(() => notificationsService.list());
+  const { refreshing, onRefresh } = useRefresh(load);
   const [marking, setMarking] = useState(false);
 
   const markAll = async () => {
@@ -39,18 +40,33 @@ export default function Notifications() {
     }
   };
 
+  // First load: show a skeleton (not a blank spinner); errors get a retry.
   if (!items) {
     if (loadError) return <ErrorState body="Could not load notifications." onRetry={load} />;
-    return <Loading />;
+    return (
+      <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm }}>
+        <SkeletonList count={5} />
+      </ScrollView>
+    );
   }
 
   const unread = items.filter((n) => !n.read).length;
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm }}>
+    <ScrollView
+      style={{ backgroundColor: colors.bg }}
+      contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm, flexGrow: 1 }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+    >
       {unread > 0 ? (
         <View style={{ marginBottom: spacing.sm }}>
-          <Button label={marking ? "Marking…" : `Mark all read (${unread})`} variant="outline" icon="check" onPress={markAll} loading={marking} />
+          <Button
+            label={marking ? "Marking…" : `Mark all read (${unread})`}
+            variant="outline"
+            icon="check"
+            onPress={markAll}
+            loading={marking}
+          />
         </View>
       ) : null}
 
