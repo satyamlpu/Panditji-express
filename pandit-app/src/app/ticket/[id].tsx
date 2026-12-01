@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { ApiError } from "../../lib/api";
 import { useResource } from "../../hooks";
 import { supportService } from "../../services";
@@ -52,7 +52,16 @@ export default function TicketDetailScreen() {
   const mine = (author: string) => /you|partner|pandit/i.test(author);
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 96 : 0}
+    >
+      <ScrollView
+        style={{ backgroundColor: colors.bg }}
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
+        keyboardShouldPersistTaps="handled"
+      >
       <Card>
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
           <Txt variant="h3" style={{ flex: 1 }}>
@@ -94,6 +103,7 @@ export default function TicketDetailScreen() {
         {replyError ? <View style={{ marginBottom: spacing.md }}><InlineError message={replyError} /></View> : null}
         <Button label={sending ? "Sending…" : "Send reply"} onPress={send} loading={sending} disabled={reply.trim().length === 0} />
       </Card>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }

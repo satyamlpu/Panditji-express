@@ -3,6 +3,7 @@ import { type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../../lib/auth";
+import { useI18n } from "../../lib/i18n";
 import { useResource } from "../../hooks";
 import { partnerService } from "../../services";
 import {
@@ -18,6 +19,7 @@ import {
   SectionHeader,
   StatusIndicator,
   TAB_BAR_SPACE,
+  ThemeSelector,
   Txt,
   WrapRow,
   radius,
@@ -30,6 +32,7 @@ import {
 export default function Profile() {
   const { signOut } = useAuth();
   const colors = useColors();
+  const { t, locale, setLocale } = useI18n();
   useStatusBarStyle("dark");
   const { data: me } = useResource(() => partnerService.profile());
 
@@ -110,6 +113,30 @@ export default function Profile() {
               No pujas selected yet.
             </Txt>
           )}
+        </View>
+
+        {/* Appearance + language */}
+        <View>
+          <SectionHeader title={t("appearance")} />
+          <Card>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: spacing.md }}>
+              <Icon name="night" size={16} color={colors.primary} />
+              <Txt variant="label" color={colors.inkSecondary}>
+                {t("theme").toUpperCase()}
+              </Txt>
+            </View>
+            <ThemeSelector />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.lg, marginBottom: spacing.sm }}>
+              <Icon name="language" size={16} color={colors.primary} />
+              <Txt variant="label" color={colors.inkSecondary}>
+                {t("language").toUpperCase()}
+              </Txt>
+            </View>
+            <WrapRow>
+              <Chip label={t("hindi")} selected={locale === "hi"} onPress={() => setLocale("hi")} />
+              <Chip label={t("english")} selected={locale === "en"} onPress={() => setLocale("en")} />
+            </WrapRow>
+          </Card>
         </View>
 
         {/* Links */}

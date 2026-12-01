@@ -4,24 +4,25 @@ import { ScrollView, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../../lib/api";
+import { useI18n } from "../../lib/i18n";
 import { usePolling } from "../../hooks";
 import { bookingsService, offersService, partnerService } from "../../services";
 import { ACTIVE_STATES } from "../../constants";
-import { inr, rupees, secondsLeft } from "../../utils";
+import { secondsLeft } from "../../utils";
+import { OfferCard } from "../../components/OfferCard";
+import { useOfferArrival } from "../../components/useOfferArrival";
 import type { Booking, Offer, Pandit } from "../../types";
 import {
   Avatar,
-  Button,
-  Card,
   EmptyState,
   Icon,
   InlineError,
   Loading,
   PriceDisplay,
-  Rating,
   StatusIndicator,
   TAB_BAR_SPACE,
   Txt,
+  Card,
   palette,
   radius,
   spacing,
@@ -32,6 +33,7 @@ import {
 
 export default function Dashboard() {
   const colors = useColors();
+  const { t } = useI18n();
   const [me, setMe] = useState<Pandit | null>(null);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [active, setActive] = useState<Booking | null>(null);
@@ -69,6 +71,9 @@ export default function Dashboard() {
   // Poll the dashboard every 3s; tick once a second to re-render offer countdowns.
   usePolling(refresh, 3000);
   usePolling(() => setTick((n) => n + 1), 1000);
+
+  // Vibration + haptics + sound-seam the moment a new offer arrives.
+  useOfferArrival(offers.map((o) => o.booking_id));
 
   async function toggleOnline() {
     if (!me) return;
@@ -110,16 +115,15 @@ export default function Dashboard() {
   const online = me.availability === "online";
   const busy = me.availability === "busy" || !!active;
 
-  // Earnings up front — real, derived from completed bookings.
+  // Honest activity stats — COUNTS only. We never parse the `price_display`
+  // string into money for a total; the Earnings tab shows real per-puja value.
   const completed = all.filter((b) => b.status === "completed");
-  const total = completed.reduce((s, b) => s + rupees(b.price_display), 0);
   const now = new Date();
-  const monthTotal = completed
-    .filter((b) => {
-      const d = new Date(b.confirmed_at ?? b.created_at);
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-    })
-    .reduce((s, b) => s + rupees(b.price_display), 0);
+  const weekAgo = now.getTime() - 7 * 24 * 3600 * 1000;
+  const weekCount = completed.filter(
+    (b) => new Date(b.confirmed_at ?? b.created_at).getTime() >= weekAgo,
+  ).length;
+  const ratingValue = me.rating_avg != null ? me.rating_avg.toFixed(1) : "New";
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -135,23 +139,44 @@ export default function Dashboard() {
                 <Txt variant="h3" color={palette.white} numberOfLines={1}>
                   {me.name || "Partner"}
                 </Txt>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: 2 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-                    <Icon name="location" size={12} color="rgba(234,243,236,0.8)" />
-                    <Txt variant="caption" color="rgba(234,243,236,0.85)">
-                      {me.city || "Kanpur"}
-                    </Txt>
-                  </View>
-                  <Rating value={me.rating_avg} count={me.rating_count} size={13} />
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 3, marginTop: 2 }}>
+                  <Icon name="location" size={12} color="rgba(234,243,236,0.8)" />
+                  <Txt variant="caption" color="rgba(234,243,236,0.85)">
+                    {me.city || "Kanpur"}
+                  </Txt>
                 </View>
+              </View>
+              {/* Live availability pill */}
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  backgroundColor: "rgba(255,255,255,0.14)",
+                  borderRadius: radius.pill,
+                  paddingHorizontal: 11,
+                  paddingVertical: 6,
+                }}
+              >
+                <View
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: online ? "#4ADE80" : "rgba(234,243,236,0.6)",
+                  }}
+                />
+                <Txt variant="micro" color={palette.white}>
+                  {online ? "ONLINE" : "OFFLINE"}
+                </Txt>
               </View>
             </View>
 
-            {/* Earnings up front */}
+            {/* Honest activity stats (counts + rating, never parsed money) */}
             <View style={{ flexDirection: "row", gap: spacing.md, marginTop: spacing.lg }}>
-              <HeaderStat label="This month" value={inr(monthTotal)} />
-              <HeaderStat label="Total earned" value={inr(total)} />
+              <HeaderStat label="This week" value={String(weekCount)} />
               <HeaderStat label="Completed" value={String(completed.length)} />
+              <HeaderStat label="Rating" value={ratingValue} />
             </View>
           </View>
         </SafeAreaView>
@@ -178,13 +203,9 @@ export default function Dashboard() {
                 <Icon name="power" size={22} color={online ? colors.success : colors.inkMuted} />
               </View>
               <View style={{ flex: 1 }}>
-                <Txt variant="h3">{busy ? "On a booking" : online ? "You're online" : "You're offline"}</Txt>
+                <Txt variant="h3">{busy ? t("onABooking") : online ? t("youreOnline") : t("youreOffline")}</Txt>
                 <Txt variant="caption" color={colors.inkSecondary}>
-                  {busy
-                    ? "Finish your active puja to change this"
-                    : online
-                      ? "Receiving booking requests nearby"
-                      : "Go online to start receiving requests"}
+                  {busy ? t("busyHint") : online ? t("onlineHint") : t("offlineHint")}
                 </Txt>
               </View>
             </View>
@@ -199,7 +220,7 @@ export default function Dashboard() {
                 }}
               >
                 <Txt variant="label" color="#fff">
-                  {online ? "Go offline" : "Go online"}
+                  {online ? t("goOffline") : t("goOnline")}
                 </Txt>
               </View>
             ) : null}
@@ -236,11 +257,11 @@ export default function Dashboard() {
           </Card>
         ) : null}
 
-        {/* Incoming requests */}
+        {/* Incoming requests — the flagship OfferCard */}
         {!active && online ? (
           <>
             <Txt variant="h3" style={{ marginTop: spacing.sm }}>
-              {offers.length ? "Incoming requests" : "Waiting for requests"}
+              {offers.length ? t("incomingRequests") : t("waitingForRequests")}
             </Txt>
             {offers.length === 0 ? (
               <EmptyState
@@ -249,58 +270,17 @@ export default function Dashboard() {
                 body="You'll be notified the moment a nearby customer books a puja you offer."
               />
             ) : (
-              offers.map((o) => {
-                const left = secondsLeft(o.expires_at);
-                const urgent = left <= 10;
-                return (
-                  <Card key={o.booking_id} style={{ borderColor: urgent ? colors.error : colors.border, borderWidth: urgent ? 1.5 : 1 }}>
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: spacing.sm }}>
-                      <Txt variant="bodyStrong" style={{ flex: 1 }}>
-                        {o.service_title}
-                      </Txt>
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 4,
-                          backgroundColor: urgent ? colors.errorTint : colors.warningTint,
-                          borderRadius: radius.pill,
-                          paddingHorizontal: 9,
-                          paddingVertical: 4,
-                        }}
-                      >
-                        <Icon name="clock" size={13} color={urgent ? colors.error : colors.warning} />
-                        <Txt variant="caption" color={urgent ? colors.error : colors.warning}>
-                          {left}s
-                        </Txt>
-                      </View>
-                    </View>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6 }}>
-                      <Icon name="location" size={14} color={colors.inkMuted} />
-                      <Txt variant="callout" color={colors.inkSecondary} style={{ flex: 1 }}>
-                        {o.address_line}
-                        {o.landmark ? ` · Near ${o.landmark}` : ""}
-                      </Txt>
-                    </View>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, marginTop: spacing.sm }}>
-                      <PriceDisplay value={o.price_display} />
-                      {o.distance_km != null ? (
-                        <Txt variant="caption" color={colors.inkMuted}>
-                          {o.distance_km.toFixed(1)} km away
-                        </Txt>
-                      ) : null}
-                    </View>
-                    <View style={{ flexDirection: "row", gap: spacing.md, marginTop: spacing.md }}>
-                      <View style={{ flex: 1 }}>
-                        <Button label="Decline" variant="outline" loading={acting === o.booking_id + "reject"} onPress={() => respond(o.booking_id, "reject")} />
-                      </View>
-                      <View style={{ flex: 1.4 }}>
-                        <Button label="Accept" variant="gradient" loading={acting === o.booking_id + "accept"} onPress={() => respond(o.booking_id, "accept")} />
-                      </View>
-                    </View>
-                  </Card>
-                );
-              })
+              offers.map((o) => (
+                <OfferCard
+                  key={o.booking_id}
+                  offer={o}
+                  secondsRemaining={secondsLeft(o.expires_at)}
+                  accepting={acting === o.booking_id + "accept"}
+                  declining={acting === o.booking_id + "reject"}
+                  onAccept={() => respond(o.booking_id, "accept")}
+                  onDecline={() => respond(o.booking_id, "reject")}
+                />
+              ))
             )}
           </>
         ) : null}
@@ -309,7 +289,7 @@ export default function Dashboard() {
         {!active && !online ? (
           <EmptyState
             icon="night"
-            title="You're offline"
+            title={t("youreOffline")}
             body="Go online above to start receiving puja booking requests from customers near you."
           />
         ) : null}
