@@ -42,8 +42,10 @@ from app.marketplace.routers import admin_system_health as mp_admin_system_healt
 from app.marketplace.routers import auth as mp_auth
 from app.marketplace.routers import customer as mp_customer
 from app.marketplace.routers import discovery as mp_discovery
+from app.marketplace.routers import geo as mp_geo
 from app.marketplace.routers import pandit as mp_pandit
 from app.marketplace.routers import payments as mp_payments
+from app.marketplace.routers import razorpay as mp_razorpay
 
 settings.validate_runtime()
 init_observability()
@@ -114,6 +116,8 @@ app.include_router(mp_customer.router)
 app.include_router(mp_pandit.router)
 app.include_router(mp_discovery.router)
 app.include_router(mp_payments.router)
+app.include_router(mp_razorpay.router)
+app.include_router(mp_geo.router)
 app.include_router(mp_admin.router)
 app.include_router(mp_admin_audit.router)
 app.include_router(mp_admin_customers.router)

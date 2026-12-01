@@ -104,6 +104,14 @@ class Settings(BaseSettings):
     payment_provider: str = "mock"
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
+    # Razorpay webhook HMAC secret. Razorpay signs the X-Razorpay-Signature
+    # header as HMAC-SHA256(webhook_secret, <raw request body>). Empty by default
+    # (mock gateway); when PAYMENT_PROVIDER=razorpay this must be set or the
+    # Razorpay webhook endpoint returns a clear feature-disabled error (it never
+    # crashes and never accepts an unverifiable callback).
+    razorpay_webhook_secret: str = ""
+    # Razorpay REST base (overridable for a sandbox/mock endpoint in tests).
+    razorpay_base_url: str = "https://api.razorpay.com/v1"
 
     # ── OTP authentication provider ──────────────────────────────────────────
     # The OTP flow (phone → code → verify → JWT) is served by ONE env-selected
@@ -158,6 +166,26 @@ class Settings(BaseSettings):
     # (dev/SQLite, correct but O(n)); "postgis" uses an indexed ST_DWithin radius
     # filter (production, requires the PostGIS migration). Ranking is identical.
     geo_backend: str = "haversine"
+
+    # ── Google Maps (server-side geocoding + routing) ─────────────────────────
+    # Server key for the Geocoding and Distance Matrix / Directions APIs, used by
+    # the gated /mp/geo endpoints. Empty by default → those endpoints return a
+    # clear feature-disabled response rather than guessing. A straight-line
+    # (haversine) distance is NEVER presented as a road distance; routing is only
+    # served when this key is set. Overridable base URL for tests/mocks.
+    google_maps_server_key: str = ""
+    google_maps_base_url: str = "https://maps.googleapis.com/maps/api"
+
+    # ── Push delivery (in-app notification fan-out) ───────────────────────────
+    # Transport that pushes to the registered Expo/FCM tokens in mp_push_token.
+    # "none" (default) preserves current behaviour — notifications are persisted
+    # in-app but nothing is sent. "expo" delivers to Expo push tokens; the Expo
+    # access token is optional (Expo accepts unauthenticated sends) and a FCM/
+    # APNs transport can be layered later. With no transport configured the send
+    # path logs and no-ops, so a Notification is never blocked by delivery.
+    push_provider: str = "none"
+    expo_access_token: str = ""
+    expo_push_url: str = "https://exp.host/--/api/v2/push/send"
 
     # KYC verification document storage. Files are private (never a public URL).
     # "local" writes under STORAGE_LOCAL_DIR (fine for dev / single host);
@@ -383,6 +411,42 @@ class Settings(BaseSettings):
                 "ISR window elapses. Point it at the deployed frontend's "
                 "/api/revalidate and set a matching REVALIDATE_SECRET."
             )
+        # ── Optional Phase-02 integration credentials (WARN only) ─────────────
+        # A missing optional integration credential never blocks boot: each
+        # feature is gated at its own call site and degrades to a clear
+        # feature-disabled response. We only warn so a half-configured
+        # integration is visible in the logs.
+        integ_log = logging.getLogger("panditji.config")
+        if self.payment_provider.strip().lower() == "razorpay":
+            missing_rzp = [
+                name
+                for name, value in (
+                    ("RAZORPAY_KEY_ID", self.razorpay_key_id),
+                    ("RAZORPAY_KEY_SECRET", self.razorpay_key_secret),
+                    ("RAZORPAY_WEBHOOK_SECRET", self.razorpay_webhook_secret),
+                )
+                if not value.strip()
+            ]
+            if missing_rzp:
+                integ_log.warning(
+                    "PAYMENT_PROVIDER=razorpay but %s unset — Razorpay order "
+                    "creation and/or webhook verification will return a "
+                    "feature-disabled error until these are set.",
+                    ", ".join(missing_rzp),
+                )
+        if not self.google_maps_server_key.strip():
+            integ_log.warning(
+                "GOOGLE_MAPS_SERVER_KEY is unset — the geocoding/routing "
+                "endpoints are disabled and will return a feature-disabled "
+                "response (no straight-line fallback is served as a road route)."
+            )
+        if self.push_provider.strip().lower() not in ("none", "expo"):
+            integ_log.warning(
+                "PUSH_PROVIDER=%r is not recognised — push delivery will no-op. "
+                "Use 'none' (in-app only) or 'expo'.",
+                self.push_provider,
+            )
+
         # Verbose error bodies (see app/core/errors.py) must never leak in prod.
         self.debug = False
 
