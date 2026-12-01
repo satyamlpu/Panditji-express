@@ -1,9 +1,10 @@
 import { router } from "expo-router";
-import { type ReactNode } from "react";
-import { ScrollView, View } from "react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import { ScrollView, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../../lib/auth";
 import { useI18n } from "../../lib/i18n";
+import { isOfferSoundEnabled, setOfferSoundEnabled, subscribeOfferSound } from "../../lib/soundPrefs";
 import { useResource } from "../../hooks";
 import { partnerService } from "../../services";
 import {
@@ -35,6 +36,11 @@ export default function Profile() {
   const { t, locale, setLocale } = useI18n();
   useStatusBarStyle("dark");
   const { data: me } = useResource(() => partnerService.profile());
+
+  // Persisted "Incoming booking sound" preference. Mirrors the module cache so
+  // the toggle and the audio seam always agree.
+  const [soundOn, setSoundOn] = useState(isOfferSoundEnabled());
+  useEffect(() => subscribeOfferSound(setSoundOn), []);
 
   if (!me) return <Loading />;
 
@@ -136,6 +142,40 @@ export default function Profile() {
               <Chip label={t("hindi")} selected={locale === "hi"} onPress={() => setLocale("hi")} />
               <Chip label={t("english")} selected={locale === "en"} onPress={() => setLocale("en")} />
             </WrapRow>
+          </Card>
+        </View>
+
+        {/* Notifications */}
+        <View>
+          <SectionHeader title={t("notifications")} />
+          <Card>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+              <View
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 18,
+                  backgroundColor: colors.primaryTint,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Icon name="alertsActive" size={18} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Txt variant="bodyStrong">{t("incomingSound")}</Txt>
+                <Txt variant="caption" color={colors.inkSecondary}>
+                  {t("incomingSoundHint")}
+                </Txt>
+              </View>
+              <Switch
+                value={soundOn}
+                onValueChange={setOfferSoundEnabled}
+                trackColor={{ false: colors.border, true: colors.primary }}
+                thumbColor={colors.surface}
+                ios_backgroundColor={colors.border}
+              />
+            </View>
           </Card>
         </View>
 

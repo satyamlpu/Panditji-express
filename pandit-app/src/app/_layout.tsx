@@ -1,10 +1,13 @@
 import * as Sentry from "@sentry/react-native";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider } from "../lib/auth";
 import { I18nProvider } from "../lib/i18n";
 import { OfflineBanner } from "../components/OfflineBanner";
+import { initNotifications } from "../lib/notifications";
+import { initSoundPref } from "../lib/soundPrefs";
 import { ThemeProvider, useTheme } from "../design";
 import "../lib/observability";
 
@@ -43,6 +46,14 @@ function ThemedStack() {
 }
 
 function RootLayout() {
+  // One-time app-init side effects: hydrate the sound preference and set up the
+  // booking-offers notification channel + permission. Both are best-effort and
+  // no-op on web.
+  useEffect(() => {
+    initSoundPref();
+    initNotifications();
+  }, []);
+
   return (
     <SafeAreaProvider>
       <ThemeProvider>
