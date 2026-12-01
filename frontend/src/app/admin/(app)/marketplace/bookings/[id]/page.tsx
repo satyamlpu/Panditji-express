@@ -4,14 +4,14 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, MapPin, Navigation } from "lucide-react";
+import { ArrowLeft, MapPin } from "lucide-react";
 import { mpApi } from "@/features/marketplace/api";
 import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { selectClass } from "@/components/admin/kit";
-import { cn } from "@/lib/utils";
+import { LiveTrackingMap } from "@/components/admin/LiveTrackingMap";
 
 const TERMINAL = new Set([
   "completed", "expired", "no_partner_available", "rejected",
@@ -127,37 +127,16 @@ export default function BookingDetailPage({
             )}
           </div>
 
-          {b.live_eta_minutes != null && (
-            <div className="mt-4 rounded-card border border-forest/30 bg-forest/5 p-5">
-              <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
-                <div className="flex items-center gap-2">
-                  <Navigation size={18} className="text-forest" />
-                  <span className="font-display font-semibold text-ink">
-                    Live tracking
-                  </span>
-                </div>
-                <div>
-                  <span className="font-display text-2xl font-bold text-forest">
-                    ~{b.live_eta_minutes} min
-                  </span>
-                  <span className="ml-1 text-sm text-muted">ETA</span>
-                </div>
-                <div className="text-sm text-muted">
-                  Partner at {b.live_lat?.toFixed(4)}, {b.live_lng?.toFixed(4)}
-                </div>
-                <div
-                  className={cn(
-                    "text-sm",
-                    (b.live_freshness_seconds ?? 0) > 45
-                      ? "text-tomato"
-                      : "text-forest",
-                  )}
-                >
-                  {(b.live_freshness_seconds ?? 0) > 45 ? "Stale" : "Fresh"} ·{" "}
-                  {b.live_freshness_seconds}s ago
-                </div>
-              </div>
-            </div>
+          {!TERMINAL.has(b.status) && (
+            <LiveTrackingMap
+              className="mt-4"
+              destLat={b.dest_lat}
+              destLng={b.dest_lng}
+              partnerLat={b.live_lat}
+              partnerLng={b.live_lng}
+              etaMinutes={b.live_eta_minutes}
+              freshnessSeconds={b.live_freshness_seconds}
+            />
           )}
 
           <div className="mt-4 rounded-card border border-line bg-surface p-5 shadow-soft">

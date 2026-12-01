@@ -15,9 +15,9 @@ export function AppShell({ module, children }: { module: ModuleId; children: Rea
     <SidebarProvider>
       <ToastProvider>
         <div className="admin-ui flex min-h-screen w-full bg-surface-2">
-          <Sidebar module={module} email={me?.email} />
+          <Sidebar module={module} email={me?.email} role={me?.role} />
           <div className="flex min-w-0 flex-1 flex-col">
-            <Topbar module={module} email={me?.email} />
+            <Topbar module={module} email={me?.email} role={me?.role} />
             <main className="min-w-0 flex-1 p-5 md:p-8">{children}</main>
           </div>
         </div>

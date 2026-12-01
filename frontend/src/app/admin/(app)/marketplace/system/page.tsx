@@ -27,7 +27,7 @@ function ConfigRow({ label, value, ok }: { label: string; value: React.ReactNode
 }
 
 function Bool({ v }: { v: boolean }) {
-  return <span className={v ? "text-forest" : "text-[#7a5a00]"}>{v ? "yes" : "no"}</span>;
+  return <span className={v ? "text-forest" : "text-cta-ink"}>{v ? "yes" : "no"}</span>;
 }
 
 export default function SystemHealthPage() {
@@ -121,9 +121,9 @@ export default function SystemHealthPage() {
               <Counter label="Partners online" value={d.counters.pandits_online} tone="text-forest" />
               <Counter label="Bookings (total)" value={d.counters.bookings_total} />
               <Counter label="Active bookings" value={d.counters.bookings_active} />
-              <Counter label="Dispatching" value={d.counters.bookings_dispatching} tone={d.counters.bookings_dispatching ? "text-[#7a5a00]" : undefined} />
+              <Counter label="Dispatching" value={d.counters.bookings_dispatching} tone={d.counters.bookings_dispatching ? "text-cta-ink" : undefined} />
               <Counter label="No partner" value={d.counters.bookings_no_partner} tone={d.counters.bookings_no_partner ? "text-tomato" : undefined} />
-              <Counter label="Open tickets" value={d.counters.open_tickets} tone={d.counters.open_tickets ? "text-[#7a5a00]" : undefined} />
+              <Counter label="Open tickets" value={d.counters.open_tickets} tone={d.counters.open_tickets ? "text-cta-ink" : undefined} />
             </div>
           </section>
 

@@ -95,7 +95,7 @@ function SupportInner() {
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
           {[
             ["Open", metrics.data.open, ""],
-            ["Unassigned", metrics.data.unassigned, metrics.data.unassigned ? "text-[#7a5a00]" : ""],
+            ["Unassigned", metrics.data.unassigned, metrics.data.unassigned ? "text-cta-ink" : ""],
             ["Escalated", metrics.data.escalated, metrics.data.escalated ? "text-tomato" : ""],
             [`SLA breaches (>${metrics.data.sla_threshold_hours}h)`, metrics.data.sla_breaches, metrics.data.sla_breaches ? "text-tomato" : ""],
             ["Resolved today", metrics.data.resolved_today, "text-forest"],

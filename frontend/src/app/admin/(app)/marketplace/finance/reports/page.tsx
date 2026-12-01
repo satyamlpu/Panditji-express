@@ -76,7 +76,7 @@ function ReconciliationTab() {
         <Metric label="Partner payable" value={t.partner_payable_display} />
         <Metric label="Paid out" value={t.payouts_display} />
         <Metric label="Refunds" value={t.refunds_display} tone={t.refunds_paise ? "text-tomato" : undefined} />
-        <Metric label="Outstanding payable" value={t.outstanding_payable_display} tone={t.outstanding_payable_paise ? "text-[#7a5a00]" : undefined} />
+        <Metric label="Outstanding payable" value={t.outstanding_payable_display} tone={t.outstanding_payable_paise ? "text-cta-ink" : undefined} />
       </div>
 
       <div>

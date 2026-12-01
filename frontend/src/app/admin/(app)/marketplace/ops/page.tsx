@@ -58,7 +58,7 @@ function OpsMapView({ map }: { map: OpsMap }) {
   const y = (lat: number) => P + ((maxLat - lat) / (maxLat - minLat)) * (H - 2 * P);
 
   const partnerTone = (p: OpsMapPartner) =>
-    p.availability === "online" ? "text-forest" : "text-[#7a5a00]";
+    p.availability === "online" ? "text-forest" : "text-cta-ink";
 
   return (
     <div className="overflow-hidden rounded-card border border-line bg-surface shadow-soft">
@@ -82,7 +82,7 @@ function OpsMapView({ map }: { map: OpsMap }) {
       </svg>
       <div className="flex flex-wrap gap-4 border-t border-line px-4 py-2 text-xs text-muted">
         <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full bg-forest" /> Online partner</span>
-        <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#7a5a00]" /> Busy (base loc)</span>
+        <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-cta-ink" /> Busy (base loc)</span>
         <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 bg-tomato" /> Booking destination</span>
         <span className="ml-auto italic">Schematic — relative real coordinates, no street basemap</span>
       </div>
@@ -135,7 +135,7 @@ export default function LiveOpsPage() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <Stat label="Partners online" value={<span className="flex items-center gap-1.5"><Users size={18} />{d.partners.online}</span>} />
             <Stat label="Busy" value={d.partners.busy} />
-            <Stat label="Dispatching" value={d.bookings.dispatching} tone={d.bookings.dispatching ? "text-[#7a5a00]" : undefined} />
+            <Stat label="Dispatching" value={d.bookings.dispatching} tone={d.bookings.dispatching ? "text-cta-ink" : undefined} />
             <Stat label="Active" value={d.bookings.active} />
             <Stat label="Unassigned" value={d.bookings.unassigned} tone={d.bookings.unassigned ? "text-tomato" : undefined} />
             <Stat label="Completed today" value={d.bookings.completed_today} />

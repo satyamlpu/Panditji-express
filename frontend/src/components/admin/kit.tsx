@@ -89,7 +89,7 @@ export const selectClass =
 type BadgeTone = "forest" | "gold" | "tomato" | "neutral" | "blue";
 const TONE_CLASS: Record<BadgeTone, string> = {
   forest: "bg-forest/10 text-forest",
-  gold: "bg-sunshine/25 text-[#7a5a00]",
+  gold: "bg-sunshine/25 text-cta-ink",
   tomato: "bg-tomato/10 text-tomato",
   neutral: "bg-surface-2 text-muted",
   blue: "bg-[#e9f1ff] text-[#1f4f8b]",
@@ -179,7 +179,7 @@ export function MetricCard({
       : tone === "tomato"
         ? "text-tomato"
         : tone === "gold"
-          ? "text-[#7a5a00]"
+          ? "text-cta-ink"
           : "text-ink";
   return (
     <div className="rounded-card border border-line bg-surface p-5 shadow-soft">
@@ -237,6 +237,53 @@ export function Th({ children, className }: { children?: ReactNode; className?: 
 
 export function Td({ children, className }: { children?: ReactNode; className?: string }) {
   return <td className={cn("border-b border-line px-4 py-3 text-ink", className)}>{children}</td>;
+}
+
+/**
+ * A clickable, sortable column header. Clicking a column sorts by its `field`;
+ * clicking the active column flips the direction. Drives the same `sort`/`order`
+ * state the list query already uses, so server-side sorting is unchanged.
+ */
+export function SortableTh({
+  field,
+  sort,
+  order,
+  onSort,
+  children,
+  className,
+}: {
+  field: string;
+  sort: string;
+  order: "asc" | "desc";
+  onSort: (field: string, order: "asc" | "desc") => void;
+  children?: ReactNode;
+  className?: string;
+}) {
+  const active = sort === field;
+  const next: "asc" | "desc" = active && order === "desc" ? "asc" : "desc";
+  return (
+    <th
+      className={cn(
+        "border-b border-line px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-muted",
+        className,
+      )}
+      aria-sort={active ? (order === "asc" ? "ascending" : "descending") : "none"}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(field, next)}
+        className={cn(
+          "group inline-flex items-center gap-1 uppercase tracking-wide hover:text-ink",
+          active && "text-ink",
+        )}
+      >
+        {children}
+        <span className={cn("text-[10px]", active ? "opacity-100" : "opacity-30 group-hover:opacity-70")}>
+          {active ? (order === "asc" ? "▲" : "▼") : "↕"}
+        </span>
+      </button>
+    </th>
+  );
 }
 
 /* ── Empty / loading states ────────────────────────────────────────────── */

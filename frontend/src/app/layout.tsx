@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Archivo, Inter, Noto_Sans_Devanagari } from "next/font/google";
 import { Providers } from "@/lib/providers";
+import { THEME_BOOT_SCRIPT } from "@/components/theme/ThemeProvider";
 import { SITE_URL } from "@/lib/config";
 import "./globals.css";
 
@@ -48,6 +49,10 @@ export default function RootLayout({
       lang="en"
       className={`${display.variable} ${sans.variable} ${deva.variable}`}
     >
+      <head>
+        {/* Set the theme on <html> before first paint — no flash of light. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body className="font-sans antialiased">
         <Providers>{children}</Providers>
       </body>
