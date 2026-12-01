@@ -49,6 +49,9 @@ const en: Dict = {
   // Profile
   appearance: "Appearance",
   theme: "Theme",
+  notifications: "Notifications",
+  incomingSound: "Incoming booking sound",
+  incomingSoundHint: "Play the alert chime when a new request arrives",
 };
 
 const hi: Dict = {
@@ -88,6 +91,9 @@ const hi: Dict = {
   // Profile
   appearance: "दिखावट",
   theme: "थीम",
+  notifications: "सूचनाएँ",
+  incomingSound: "नई बुकिंग ध्वनि",
+  incomingSoundHint: "नया अनुरोध आने पर अलर्ट ध्वनि बजाएँ",
 };
 
 const DICTS: Record<Locale, Dict> = { en, hi };
