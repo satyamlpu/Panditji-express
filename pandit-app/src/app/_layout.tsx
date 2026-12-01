@@ -5,8 +5,42 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider } from "../lib/auth";
 import { I18nProvider } from "../lib/i18n";
 import { OfflineBanner } from "../components/OfflineBanner";
-import { ThemeProvider, palette } from "../design";
+import { ThemeProvider, useTheme } from "../design";
 import "../lib/observability";
+
+/**
+ * Stack chrome driven by the active theme. The global status bar stays "light"
+ * because the stack headers are the crimson brand colour in both schemes; the
+ * content background and header tint follow the resolved light/dark tokens.
+ */
+function ThemedStack() {
+  const { colors } = useTheme();
+  return (
+    <>
+      <StatusBar style="light" />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: colors.primaryStrong },
+          headerTintColor: colors.onPrimary,
+          headerTitleStyle: { color: colors.onPrimary, fontWeight: "700" },
+          headerShadowVisible: false,
+          contentStyle: { backgroundColor: colors.bg },
+        }}
+      >
+        <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen name="login" options={{ headerShown: false }} />
+        <Stack.Screen name="onboard" options={{ title: "Partner onboarding" }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="job/[id]" options={{ title: "Active puja" }} />
+        <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
+        <Stack.Screen name="support" options={{ title: "Help & support" }} />
+        <Stack.Screen name="ticket/[id]" options={{ title: "Support request" }} />
+        <Stack.Screen name="verification" options={{ title: "Verification & KYC" }} />
+      </Stack>
+      <OfflineBanner />
+    </>
+  );
+}
 
 function RootLayout() {
   return (
@@ -14,27 +48,7 @@ function RootLayout() {
       <ThemeProvider>
         <I18nProvider>
           <AuthProvider>
-            <StatusBar style="light" />
-            <Stack
-              screenOptions={{
-                headerStyle: { backgroundColor: palette.crimsonDeep },
-                headerTintColor: palette.white,
-                headerTitleStyle: { color: palette.white, fontWeight: "700" },
-                headerShadowVisible: false,
-                contentStyle: { backgroundColor: palette.ivory },
-              }}
-            >
-              <Stack.Screen name="index" options={{ headerShown: false }} />
-              <Stack.Screen name="login" options={{ headerShown: false }} />
-              <Stack.Screen name="onboard" options={{ title: "Partner onboarding" }} />
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-              <Stack.Screen name="job/[id]" options={{ title: "Active puja" }} />
-              <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
-              <Stack.Screen name="support" options={{ title: "Help & support" }} />
-              <Stack.Screen name="ticket/[id]" options={{ title: "Support request" }} />
-              <Stack.Screen name="verification" options={{ title: "Verification & KYC" }} />
-            </Stack>
-            <OfflineBanner />
+            <ThemedStack />
           </AuthProvider>
         </I18nProvider>
       </ThemeProvider>
