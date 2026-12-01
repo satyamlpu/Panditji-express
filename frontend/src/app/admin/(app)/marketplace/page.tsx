@@ -85,7 +85,7 @@ export default function MarketplaceDashboard() {
               className="group flex items-center justify-between rounded-card border border-line bg-surface p-5 shadow-soft hover:shadow-soft-lg"
             >
               <span className="flex items-center gap-3">
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-sunshine/20 text-[#7a5a00]">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-sunshine/20 text-cta-ink">
                   <Icon name="partners" size={20} />
                 </span>
                 <span>

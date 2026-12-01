@@ -7,6 +7,11 @@ import type { Config } from "tailwindcss";
  */
 const config: Config = {
   content: ["./src/**/*.{ts,tsx}"],
+  // Dark mode is driven by data-theme="dark" on <html> (set by the theme
+  // provider + the no-flash boot script). The tokens in globals.css do the bulk
+  // of the recolouring; this enables `dark:` variants for the few spots that
+  // need one beyond a token swap.
+  darkMode: ["class", '[data-theme="dark"]'],
   theme: {
     extend: {
       colors: {
@@ -43,6 +48,8 @@ const config: Config = {
         gold: "var(--gold)",
         "gold-soft": "var(--gold-soft)",
         maroon: "var(--maroon)",
+        // Legible text/ink on gold surfaces — replaces scattered text-[#7a5a00].
+        "cta-ink": "var(--admin-cta-ink)",
       },
       fontFamily: {
         display: ["var(--font-display)", "Georgia", "serif"],

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Menu, X } from "lucide-react";
 import { buttonClasses } from "@/components/ui/button";
+import { ThemeSelector } from "@/components/theme/ThemeSelector";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
@@ -63,7 +64,14 @@ export function SiteHeader({
           })}
         </nav>
 
-        <div className="hidden items-center gap-5 md:flex">
+        <div className="hidden items-center gap-4 md:flex">
+          <ThemeSelector variant="icon" />
+          <Link
+            href="/become-a-pandit"
+            className="text-sm font-semibold text-ink/80 transition-colors hover:text-brand"
+          >
+            Become a Pandit
+          </Link>
           <Link
             href="/admin/login"
             className="text-sm font-semibold text-ink/80 transition-colors hover:text-brand"
@@ -75,15 +83,18 @@ export function SiteHeader({
           </Link>
         </div>
 
-        <button
-          type="button"
-          className="grid h-10 w-10 place-items-center rounded-xl border border-line md:hidden"
-          aria-label={open ? "Close menu" : "Open menu"}
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          {open ? <X size={20} /> : <Menu size={20} />}
-        </button>
+        <div className="flex items-center gap-2 md:hidden">
+          <ThemeSelector variant="icon" />
+          <button
+            type="button"
+            className="grid h-10 w-10 place-items-center rounded-xl border border-line"
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {open ? <X size={20} /> : <Menu size={20} />}
+          </button>
+        </div>
       </div>
 
       {open && (
@@ -99,6 +110,13 @@ export function SiteHeader({
                 {item.label}
               </Link>
             ))}
+            <Link
+              href="/become-a-pandit"
+              className="rounded-lg px-3 py-3 text-sm font-medium text-ink hover:bg-surface-2"
+              onClick={() => setOpen(false)}
+            >
+              Become a Pandit
+            </Link>
             <Link
               href="/admin/login"
               className="rounded-lg px-3 py-3 text-sm font-medium text-ink hover:bg-surface-2"

@@ -2,14 +2,19 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { MODULES, type ModuleId } from "@/config/admin-nav";
+import { MODULES, modulesForRole, type ModuleId } from "@/config/admin-nav";
 import { cn } from "@/lib/utils";
 import { Icon } from "../icons";
 
-export function ModuleSwitcher({ current }: { current: ModuleId }) {
+export function ModuleSwitcher({ current, role }: { current: ModuleId; role?: string | null }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const mod = MODULES[current];
+  // Only offer the modules this role may see (the current one always shows).
+  const available = modulesForRole(role);
+  const modules = available.some((m) => m.id === current)
+    ? available
+    : [MODULES[current], ...available];
 
   function go(id: ModuleId) {
     try {
@@ -43,7 +48,7 @@ export function ModuleSwitcher({ current }: { current: ModuleId }) {
             <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
               Switch module
             </p>
-            {Object.values(MODULES).map((m) => (
+            {modules.map((m) => (
               <button
                 key={m.id}
                 onClick={() => go(m.id)}

@@ -21,6 +21,7 @@ import {
   EmptyState,
   LoadingSkeleton,
   PageHeader,
+  SortableTh,
   StatusBadge,
   Td,
   Th,
@@ -71,6 +72,12 @@ function CustomersInner() {
     e.preventDefault();
     setPage(1);
     setQueryText(q.trim());
+  };
+
+  const onSort = (field: string, nextOrder: "asc" | "desc") => {
+    setSort(field);
+    setOrder(nextOrder);
+    setPage(1);
   };
 
   return (
@@ -142,13 +149,13 @@ function CustomersInner() {
           <DataTable>
             <thead>
               <tr>
-                <Th>Customer</Th>
+                <SortableTh field="name" sort={sort} order={order} onSort={onSort}>Customer</SortableTh>
                 <Th>Status</Th>
                 <Th className="text-right">Bookings</Th>
                 <Th className="text-right">Spend</Th>
                 <Th className="text-right">Reviews</Th>
                 <Th className="text-right">Open tickets</Th>
-                <Th>Joined</Th>
+                <SortableTh field="created_at" sort={sort} order={order} onSort={onSort}>Joined</SortableTh>
                 <Th />
               </tr>
             </thead>

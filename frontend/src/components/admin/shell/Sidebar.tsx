@@ -6,6 +6,7 @@ import {
   MODULES,
   NAV_BY_MODULE,
   activeHref,
+  navForRole,
   type ModuleId,
   type NavItem,
 } from "@/config/admin-nav";
@@ -14,7 +15,15 @@ import { Icon } from "../icons";
 import { useSidebar } from "./SidebarContext";
 import { useAdminLogout } from "./AdminAuthGate";
 
-export function Sidebar({ module, email }: { module: ModuleId; email?: string }) {
+export function Sidebar({
+  module,
+  email,
+  role,
+}: {
+  module: ModuleId;
+  email?: string;
+  role?: string | null;
+}) {
   const { collapsed, drawerOpen, setDrawerOpen } = useSidebar();
   return (
     <>
@@ -25,7 +34,7 @@ export function Sidebar({ module, email }: { module: ModuleId; email?: string })
           collapsed ? "md:w-[76px]" : "md:w-[250px]",
         )}
       >
-        <SidebarInner module={module} collapsed={collapsed} email={email} />
+        <SidebarInner module={module} collapsed={collapsed} email={email} role={role} />
       </aside>
 
       {/* Mobile — off-canvas drawer */}
@@ -33,7 +42,7 @@ export function Sidebar({ module, email }: { module: ModuleId; email?: string })
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="absolute inset-0 bg-ink/40" onClick={() => setDrawerOpen(false)} />
           <aside className="absolute inset-y-0 left-0 flex w-[264px] flex-col bg-surface shadow-soft-lg">
-            <SidebarInner module={module} collapsed={false} email={email} />
+            <SidebarInner module={module} collapsed={false} email={email} role={role} />
           </aside>
         </div>
       )}
@@ -45,14 +54,17 @@ function SidebarInner({
   module,
   collapsed,
   email,
+  role,
 }: {
   module: ModuleId;
   collapsed: boolean;
   email?: string;
+  role?: string | null;
 }) {
   const pathname = usePathname();
   const mod = MODULES[module];
-  const nav = NAV_BY_MODULE[module];
+  // Hide nav items this role may not use (fail-open; backend still enforces).
+  const nav = navForRole(NAV_BY_MODULE[module], role);
   const active = activeHref(nav, pathname);
   const logout = useAdminLogout();
   const { toggleCollapsed } = useSidebar();

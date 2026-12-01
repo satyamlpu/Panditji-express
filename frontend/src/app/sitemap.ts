@@ -15,6 +15,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/puja-services",
     "/locations",
     "/how-it-works",
+    "/become-a-pandit",
     "/about-us",
     "/testimonials",
     "/faqs",

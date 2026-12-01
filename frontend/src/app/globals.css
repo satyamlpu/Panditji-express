@@ -51,6 +51,63 @@
   --admin-cta-ink: #4a3500; /* legible text on gold */
   --trend-up: var(--success);
   --trend-down: var(--kumkum);
+
+  color-scheme: light;
+}
+
+/* ── Dark theme ──────────────────────────────────────────────────────────────
+   Applied when <html> carries data-theme="dark" (set by the theme provider and
+   the no-flash boot script). Only the SEMANTIC tokens and the brand-name
+   ALIASES are redefined — the brand *hues* are preserved (crimson / saffron /
+   gold), merely lightened so foreground accents clear WCAG AA on the dark
+   warm-charcoal surfaces. Every component references these tokens, so the whole
+   UI recolours from this one block. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Brand primitives — lightened for legibility on dark; same hue family. */
+  --kumkum: #ec5b63;
+  --kumkum-dark: #c23b43;
+  --saffron: #f1943c;
+  --saffron-dark: #d87a28;
+  --swarna: #f5ae1e; /* gold already pops on dark — unchanged */
+  --ivory: #201a15; /* so stray `bg-ivory` / `ring-ivory` stay dark */
+  --charcoal: #f4e9d7; /* text primitive flips to warm off-white */
+  --ash: #b6a690;
+  --success: #46c07a; /* lightened verified / online green */
+
+  /* Legacy aliases → dark equivalents (kept distinct where it matters). */
+  --sunshine: var(--swarna);
+  --cream: #2a221b;
+  --carrot: var(--saffron);
+  --tomato: #f0666f; /* error / destructive red, lightened */
+  --forest: var(--kumkum); /* primary brand accent */
+  --kiwi: var(--saffron);
+  --burgundy: var(--kumkum);
+
+  /* Semantic tokens (what components reference). */
+  --bg: #17120e; /* deep warm near-black */
+  --surface: #201a15; /* warm charcoal card */
+  --surface-2: #2a221b; /* raised warm panel */
+  --ink: var(--charcoal);
+  --muted: var(--ash);
+  --line: #3a2f25; /* warm hairline border */
+  --brand: var(--kumkum);
+  --brand-hover: #f3717a;
+  --accent: var(--saffron);
+  --accent-hover: var(--saffron-dark);
+  --ring: var(--kumkum);
+  --gold: var(--swarna);
+  --gold-soft: #4a3c1d; /* dark gold panel */
+  --maroon: var(--kumkum);
+
+  /* Admin role tokens. */
+  --admin-active: var(--success);
+  --admin-accent: var(--kumkum);
+  --admin-cta: var(--swarna);
+  --admin-cta-ink: #f3c969; /* legible gold text on dark / on gold tints */
+  --trend-up: var(--success);
+  --trend-down: var(--kumkum);
 }
 
 @layer base {
