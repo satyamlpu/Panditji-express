@@ -25,7 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, Timestamps, UUIDPk
+from app.db.base import Base, Timestamps, UUIDPk, utcnow
 from app.db.types import GUID
 from app.marketplace.constants import (
     AccountStatus,
@@ -504,3 +504,92 @@ class ServiceArea(UUIDPk, Timestamps, Base):
     pincodes: Mapped[list | None] = mapped_column(JSON, nullable=True)  # list[str]
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# ── Phase 02 integrations (payments, geo, push, audit) ────────────────────────
+class PaymentWebhookEvent(UUIDPk, Timestamps, Base):
+    """Durable dedup log for provider payment webhooks (Razorpay et al.).
+
+    The provider's own event id is UNIQUE, so a replayed/duplicated webhook is a
+    no-op at the database: we try to insert the event first and only post the
+    ledger on the first delivery. ``payload`` keeps the raw event for audit.
+    """
+
+    __tablename__ = "mp_payment_webhook_event"
+    __table_args__ = (
+        UniqueConstraint("event_id", name="uq_payment_webhook_event_id"),
+    )
+
+    provider: Mapped[str] = mapped_column(nullable=False)  # razorpay / mock
+    event_id: Mapped[str] = mapped_column(nullable=False, index=True)
+    payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    # Null until the event has been fully processed (ledger posted / deduped).
+    processed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class BookingLocationEvent(UUIDPk, Timestamps, Base):
+    """Append-only history of partner live-location pings for a booking.
+
+    Distinct from the single ``mp_pandit.live_*`` snapshot (which is overwritten
+    for minimal retention): this is an optional, booking-scoped trail used for
+    tracking/ETA analytics. Cascades with its booking.
+    """
+
+    __tablename__ = "mp_booking_location_event"
+    __table_args__ = (
+        Index("ix_booking_location_booking_time", "booking_id", "recorded_at"),
+    )
+
+    booking_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), ForeignKey("mp_booking.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    lat: Mapped[float] = mapped_column(Float, nullable=False)
+    lng: Mapped[float] = mapped_column(Float, nullable=False)
+    accuracy_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class NotificationDeliveryAttempt(UUIDPk, Timestamps, Base):
+    """One row per push/SMS/email delivery attempt for a notification.
+
+    The in-app ``mp_notification`` row stays the source of truth; this records
+    whether an out-of-band channel delivery succeeded, how many attempts were
+    made, and the last transport error. Cascades with its notification.
+    """
+
+    __tablename__ = "mp_notification_delivery_attempt"
+    __table_args__ = (
+        Index("ix_notif_delivery_notification", "notification_id", "channel"),
+    )
+
+    notification_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), ForeignKey("mp_notification.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    channel: Mapped[str] = mapped_column(nullable=False)  # push / sms / email
+    status: Mapped[str] = mapped_column(nullable=False)  # sent / failed / skipped
+    attempts: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class IntegrationAuditLog(UUIDPk, Timestamps, Base):
+    """Lightweight audit trail for outbound/inbound third-party integration
+    calls (payment orders, geo lookups, push sends). Separate from the admin
+    ``audit_log`` so integration chatter never dilutes the staff action trail."""
+
+    __tablename__ = "mp_integration_audit_log"
+    __table_args__ = (
+        Index("ix_integration_audit_provider_time", "provider", "created_at"),
+    )
+
+    provider: Mapped[str] = mapped_column(nullable=False)  # razorpay / google_maps / expo
+    action: Mapped[str] = mapped_column(nullable=False)
+    ref: Mapped[str | None] = mapped_column(nullable=True, index=True)
+    meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
