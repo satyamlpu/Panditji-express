@@ -68,5 +68,35 @@ Supabase Realtime reuses the existing project (no new infra); respect plan chann
 | `REDIS_URL` or `UPSTASH_REDIS_REST_URL`/`_TOKEN` | optional (rate-limit at scale) |
 | `SENTRY_DSN` (+ app DSNs) | optional (monitoring) |
 
+## 7. Feature-flag activation order
+Each integration is independent and off by default; enable one at a time and verify before the next. Recommended order:
+1. **Apply migration `e9f2a1b3c4d7`** first (after the safety report is approved) so the integration tables exist. (Code already tolerates their absence while flags are off, so this can also be done anytime — but do it before enabling payments/push, which write to them.)
+2. **Razorpay (test)**: set `RAZORPAY_KEY_ID` + `RAZORPAY_KEY_SECRET` + `RAZORPAY_WEBHOOK_SECRET`, then `PAYMENT_PROVIDER=razorpay`. (Set the keys before flipping the provider so there's no window where the provider is on but keys are missing.) `EXPO_PUBLIC_RAZORPAY_KEY_ID` in EAS for the apps.
+3. **Google Maps**: set `GOOGLE_MAPS_SERVER_KEY` (Vercel) and `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY`/`_IOS_KEY` (EAS). `GEO_BACKEND` stays `postgis`.
+4. **Push**: upload FCM creds to EAS + add `google-services.json`, then `PUSH_PROVIDER=expo` (+ `EXPO_ACCESS_TOKEN` if server-side).
+5. **Realtime/scheduler**: `EXPO_PUBLIC_SUPABASE_URL` + `EXPO_PUBLIC_SUPABASE_ANON_KEY` (EAS) and `SCHEDULER_SECRET` (Vercel).
+6. **MSG91 (launch only)**: set `MSG91_*` + `SMS_PROVIDER=msg91`, then **unset `PRELAUNCH_DEV_OTP`** last.
+Redeploy the backend after each Vercel change; mobile keys take effect on the next EAS build.
+
+## 8. Integration verification steps
+- **Razorpay**: `POST /api/v1/mp/webhooks/razorpay` with no/invalid signature → `401` (enabled) or `503 provider_disabled` (still off). Create a test order from the app → a test UPI/card payment → confirm the signed webhook flips the payment to `paid` and posts the ledger exactly once (dedupe a re-sent webhook → no double ledger). Refund a test payment → ledger REFUND row.
+- **Google Maps**: `GET /api/v1/mp/geo/geocode?q=<address>` (authed) → returns lat/lng; `/geo/route` → road distance/ETA (never straight-line). In-app: map tiles render, address autocomplete works.
+- **Push**: register a device token → trigger a booking notification → device receives it; a bad token is cleaned up; `mp_notification_delivery_attempt` logs sent/failed.
+- **Realtime**: an offer/status change reaches the app over the channel; kill the socket → polling fallback still updates; offer expiry fires via the scheduler.
+- **MSG91**: a real SMS OTP is delivered to a non-allowlisted number; DEV-OTP is rejected once `PRELAUNCH_DEV_OTP` is unset.
+Each step must pass on a **physical device** before that integration counts as live.
+
+## 9. Expected operating costs & quotas (order-of-magnitude, pre-scale)
+| Service | Pre-launch / low volume | Quota / control |
+|---|---|---|
+| Vercel + Supabase | existing plans (Free/low) | no new infra; watch Supabase Realtime channel + row limits |
+| Razorpay | ₹0 fixed; ~2% per **live** txn (test mode free) | stays test-mode until you approve live |
+| Google Maps Platform | free monthly credit covers low volume; then metered per call (Maps SDK / Places / Geocoding / Routes each priced separately) | **set per-key quotas + a billing budget alert**; restrict keys by app/IP — largest variable cost |
+| FCM / Expo Push | free tier covers launch | — |
+| MSG91 SMS | per-SMS + one-time DLT template setup | India DLT registration lead time |
+| Sentry / Upstash | free tiers for launch | optional |
+
+Figures depend on volume + chosen plans. **Nothing paid is activated without your approval**, and Google Maps keys must carry quotas/budgets before enabling.
+
 ## Security rules
-Secrets only in Vercel/EAS, never source/logs/docs. Only `EXPO_PUBLIC_*` client-safe values go in the app, and never a Razorpay/Maps **secret** — only restricted public keys. Each integration is flag-gated so a missing key disables just that feature.
+Secrets only in Vercel/EAS, never source/logs/docs/chat. Only `EXPO_PUBLIC_*` client-safe values go in the app, and never a Razorpay/Maps **secret** — only restricted public keys. Each integration is flag-gated so a missing key disables just that feature.
