@@ -6,6 +6,7 @@ import { dateTime } from "../../utils";
 import {
   AppHeader,
   EmptyState,
+  ErrorState,
   NotificationCard,
   SkeletonList,
   TAB_BAR_SPACE,
@@ -28,7 +29,7 @@ export default function Notifications() {
   const colors = useColors();
   useStatusBarStyle("dark");
   // On focus: load the list and mark everything read (fire-and-forget).
-  const { data: items, reload } = useFocusResource(
+  const { data: items, error, reload } = useFocusResource(
     async () => {
       const list = await notificationsService.list();
       notificationsService.markAllRead().catch(() => {});
@@ -49,6 +50,11 @@ export default function Notifications() {
       >
         {items === null ? (
           <SkeletonList count={5} />
+        ) : error && items.length === 0 ? (
+          <ErrorState
+            body="We couldn't load your alerts. Check your connection and try again."
+            onRetry={reload}
+          />
         ) : items.length === 0 ? (
           <EmptyState icon="alerts" title="You're all caught up" body="Booking offers and updates will show up here." />
         ) : (

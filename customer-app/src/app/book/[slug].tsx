@@ -4,13 +4,17 @@ import { Pressable, ScrollView, View } from "react-native";
 import { Image } from "expo-image";
 import { ApiError } from "../../lib/api";
 import { SAMAGRI, pujaImage } from "../../lib/catalog";
-import { bookingsService, discoveryService } from "../../services";
-import type { NearbyPandit, Service } from "../../types";
+import { FALLBACK_COORD } from "../../lib/location";
+import { useResource } from "../../hooks";
+import { PriceBreakdown, AddressPicker } from "../../components";
+import { addressesService, bookingsService, discoveryService } from "../../services";
+import type { Address, NearbyPandit, Service } from "../../types";
 import {
   AddToggle,
   Button,
   Card,
   CatalogMedia,
+  ErrorState,
   FormInput,
   Icon,
   InlineError,
@@ -25,9 +29,6 @@ import {
   useColors,
   haptics,
 } from "../../design";
-
-// Demo location (Kanpur centre). A production app reads this from GPS/address.
-const KANPUR = { lat: 26.4499, lng: 80.3319 };
 
 type Mode = "immediate" | "scheduled";
 
@@ -50,8 +51,21 @@ const SLOTS = [
 export default function BookScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const colors = useColors();
-  const [service, setService] = useState<Service | null>(null);
-  const [address, setAddress] = useState("12 Civil Lines, Kanpur");
+
+  // The service being booked — errors surface a retry instead of spinning forever.
+  const {
+    data: service,
+    error: serviceError,
+    reload: reloadService,
+  } = useResource<Service>(async () => {
+    const list = await discoveryService.listServices();
+    const found = list.find((s) => s.slug === slug);
+    if (!found) throw new Error("Service not found");
+    return found;
+  });
+
+  const [selectedAddr, setSelectedAddr] = useState<Address | null>(null);
+  const [freeAddress, setFreeAddress] = useState("");
   const [samagri, setSamagri] = useState<string[]>([]);
   const [mode, setMode] = useState<Mode>("immediate");
   const [dayIdx, setDayIdx] = useState(0);
@@ -63,21 +77,33 @@ export default function BookScreen() {
   // first and falls back to nearest-first if they decline.
   const [selectedPandit, setSelectedPandit] = useState<string | null>(null);
 
+  // The customer's real saved addresses — the puja location comes from these.
+  // The first saved address is pre-selected once loaded.
+  const { data: addresses } = useResource<Address[]>(
+    () => addressesService.list(),
+    (list) => {
+      if (list.length) setSelectedAddr(list[0]);
+    },
+  );
+
   const days = useMemo(() => nextDays(5), []);
 
-  useEffect(() => {
-    discoveryService
-      .listServices()
-      .then((list) => setService(list.find((s) => s.slug === slug) ?? null))
-      .catch(() => setService(null));
-  }, [slug]);
+  const hasSaved = (addresses?.length ?? 0) > 0;
+  const addressLine = selectedAddr ? selectedAddr.line : freeAddress.trim();
+  const coord = selectedAddr ? { lat: selectedAddr.lat, lng: selectedAddr.lng } : FALLBACK_COORD;
 
+  // Live nearby availability around the chosen location. Keeps the previous
+  // list visible while re-fetching when the chosen address changes.
   useEffect(() => {
+    let active = true;
     discoveryService
-      .nearbyPandits(slug, KANPUR.lat, KANPUR.lng)
-      .then(setPandits)
-      .catch(() => setPandits([]));
-  }, [slug]);
+      .nearbyPandits(slug, coord.lat, coord.lng)
+      .then((list) => active && setPandits(list))
+      .catch(() => active && setPandits([]));
+    return () => {
+      active = false;
+    };
+  }, [slug, coord.lat, coord.lng]);
 
   function toggleSamagri(key: string) {
     haptics.select();
@@ -93,6 +119,11 @@ export default function BookScreen() {
   }
 
   async function book() {
+    if (!addressLine) {
+      setError("Add the address where the puja will take place.");
+      haptics.warning();
+      return;
+    }
     if (mode === "scheduled" && slotKey == null) {
       setError("Pick a date and time for your scheduled puja.");
       haptics.warning();
@@ -105,9 +136,9 @@ export default function BookScreen() {
         service_slug: slug,
         mode,
         scheduled_at: scheduledAt(),
-        address_line: address,
-        lat: KANPUR.lat,
-        lng: KANPUR.lng,
+        address_line: addressLine,
+        lat: coord.lat,
+        lng: coord.lng,
         ...(selectedPandit ? { preferred_pandit_id: selectedPandit } : {}),
       });
       haptics.success();
@@ -120,7 +151,10 @@ export default function BookScreen() {
     }
   }
 
-  if (!service) return <Loading />;
+  if (!service) {
+    if (serviceError) return <ErrorState body="We couldn't load this puja." onRetry={reloadService} />;
+    return <Loading />;
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -152,7 +186,7 @@ export default function BookScreen() {
           </View>
         </Card>
 
-        {/* Mode toggle */}
+        {/* When — mode toggle */}
         <View style={{ flexDirection: "row", backgroundColor: colors.surfaceAlt, borderRadius: radius.md, padding: 4 }}>
           {(["immediate", "scheduled"] as Mode[]).map((m) => {
             const on = mode === m;
@@ -256,7 +290,42 @@ export default function BookScreen() {
           </Card>
         )}
 
-        {/* Available Panditjis near you (real discovery) */}
+        {/* Where — real saved address, or a free-text line when none saved yet */}
+        <View>
+          <SectionHeader
+            title="Puja location"
+            actionLabel={hasSaved ? "Manage" : undefined}
+            onAction={hasSaved ? () => router.push("/addresses") : undefined}
+          />
+          {hasSaved && addresses ? (
+            <AddressPicker
+              addresses={addresses}
+              selectedId={selectedAddr?.id ?? null}
+              onSelect={setSelectedAddr}
+            />
+          ) : (
+            <Card>
+              <FormInput
+                label="Address"
+                icon="location"
+                value={freeAddress}
+                onChangeText={setFreeAddress}
+                placeholder="House / street / area"
+              />
+              <Pressable
+                onPress={() => router.push("/addresses")}
+                style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+              >
+                <Icon name="add" size={14} color={colors.primary} />
+                <Txt variant="caption" color={colors.primary}>
+                  Save an address for faster booking next time
+                </Txt>
+              </Pressable>
+            </Card>
+          )}
+        </View>
+
+        {/* Who — available Panditjis near the chosen location (real discovery) */}
         <View>
           <SectionHeader title="Available near you" />
           {pandits !== null && pandits.length > 0 ? (
@@ -292,8 +361,8 @@ export default function BookScreen() {
           ) : (
             <Card>
               <Txt variant="callout" color={colors.inkSecondary}>
-                No Panditji is online near this preview location right now — you can still place the request and
-                we&apos;ll notify nearby Panditjis.
+                No Panditji is online near this location right now — you can still place the request and we&apos;ll
+                notify nearby Panditjis.
               </Txt>
             </Card>
           )}
@@ -335,17 +404,11 @@ export default function BookScreen() {
           </ScrollView>
         </View>
 
-        {/* Address */}
+        {/* Price — honest, itemised breakdown */}
         <View>
-          <SectionHeader title="Puja location" />
+          <SectionHeader title="Price summary" />
           <Card>
-            <FormInput label="Address" icon="location" value={address} onChangeText={setAddress} placeholder="House / street / area" />
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Icon name="location" size={13} color={colors.inkMuted} />
-              <Txt variant="caption" color={colors.inkMuted}>
-                Using a preview location in Kanpur. No payment is taken now.
-              </Txt>
-            </View>
+            <PriceBreakdown price={service.price_display} samagriCount={samagri.length} />
           </Card>
         </View>
 
@@ -391,6 +454,7 @@ export default function BookScreen() {
           iconRight="forward"
           onPress={book}
           loading={busy}
+          disabled={!addressLine}
           full={false}
           style={{ flexShrink: 0 }}
         />

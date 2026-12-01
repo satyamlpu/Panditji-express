@@ -4,13 +4,15 @@ import { RefreshControl, ScrollView, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CATEGORIES, pujaImage } from "../../lib/catalog";
+import { addressLabel } from "../../lib/location";
 import { useFocusResource, useRefresh } from "../../hooks";
-import { bookingsService, discoveryService } from "../../services";
-import type { BookingSummary, NearbyPandit } from "../../types";
+import { addressesService, bookingsService, discoveryService } from "../../services";
+import type { Address, BookingSummary, NearbyPandit, Service } from "../../types";
 import {
   Avatar,
   BookingCard,
   Chip,
+  ErrorState,
   GradientButton,
   Icon,
   PanditCard,
@@ -30,9 +32,14 @@ import {
   type IconName,
 } from "../../design";
 
-// Demo location until GPS/geocoding is wired (labelled as a preview location).
-const DEMO = { lat: 26.4499, lng: 80.3319, label: "Gomti Nagar, Kanpur" };
 const ACTIVE = ["searching", "awaiting_acceptance", "confirmed", "en_route", "arrived", "in_progress"];
+
+interface HomeData {
+  services: Service[];
+  pandits: NearbyPandit[];
+  upcoming: BookingSummary | null;
+  address: Address | null;
+}
 
 const CAT_MATCH: Record<string, RegExp | null> = {
   all: null,
@@ -48,27 +55,37 @@ export default function Home() {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const gridY = useRef(0);
 
-  // One focus-driven load for the whole home feed: catalog, live nearby
-  // availability for the top service, and the current active booking.
-  const { data, reload } = useFocusResource(
+  // One focus-driven load for the whole home feed: catalog, the customer's own
+  // location (their first saved address), live nearby availability around it,
+  // and the current active booking.
+  const { data, error, reload } = useFocusResource<HomeData>(
     async () => {
-      const services = await discoveryService.listServices();
+      const [services, addresses] = await Promise.all([
+        discoveryService.listServices(),
+        addressesService.list().catch(() => [] as Address[]),
+      ]);
+      const address: Address | null = addresses[0] ?? null;
       const [pandits, bookings] = await Promise.all([
-        services[0]
-          ? discoveryService.nearbyPandits(services[0].slug, DEMO.lat, DEMO.lng).catch(() => [] as NearbyPandit[])
+        // Only query "near you" when we have a real address to search around —
+        // never a made-up location.
+        services[0] && address
+          ? discoveryService
+              .nearbyPandits(services[0].slug, address.lat, address.lng)
+              .catch(() => [] as NearbyPandit[])
           : Promise.resolve<NearbyPandit[]>([]),
         bookingsService.list().catch(() => [] as BookingSummary[]),
       ]);
       const upcoming = bookings.find((x) => ACTIVE.includes(x.status)) ?? null;
-      return { services, pandits, upcoming };
+      return { services, pandits, upcoming, address };
     },
-    { fallback: { services: [], pandits: [], upcoming: null } },
+    { fallback: { services: [], pandits: [], upcoming: null, address: null } },
   );
   const { refreshing, onRefresh } = useRefresh(reload);
 
   const services = data?.services ?? null;
   const pandits = data?.pandits ?? null;
   const upcoming = data?.upcoming ?? null;
+  const address = data?.address ?? null;
 
   const filtered = useMemo(() => {
     if (!services) return [];
@@ -92,7 +109,11 @@ export default function Home() {
         <SafeAreaView edges={["top"]}>
           <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.lg }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-              <LocationSelector label={DEMO.label} onPress={() => router.push("/addresses")} />
+              <LocationSelector
+                label={address ? addressLabel(address) : "Set your location"}
+                caption={address ? "Deliver puja to" : "Add an address"}
+                onPress={() => router.push("/addresses")}
+              />
               <PressableScale haptic="select" onPress={() => router.push("/(tabs)/profile")}>
                 <Avatar size={40} />
               </PressableScale>
@@ -172,6 +193,11 @@ export default function Home() {
           <SectionHeader title={q || cat !== "all" ? "Results" : "Popular pujas"} />
           {services === null ? (
             <SkeletonList count={4} />
+          ) : error && services.length === 0 ? (
+            <ErrorState
+              body="We couldn't load the pujas. Check your connection and try again."
+              onRetry={reload}
+            />
           ) : filtered.length === 0 ? (
             <Card>
               <Txt variant="body" color={colors.inkSecondary} style={{ textAlign: "center" }}>
