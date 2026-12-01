@@ -9,8 +9,9 @@ _Baseline `origin/main @ 1c83a02`, head `de1035e6959b`. Updated as tracks land. 
 
 | Track | Scope | Branch / PR | State | Blocker |
 |---|---|---|---|---|
-| **Phase 01** | Repo audit + master plan + 8 docs | `feat/phase02-foundation` | 🟦 docs being written | — |
-| **A** | Design system: tokens + ThemeProvider (light/dark/system) + shared UI primitives (both apps) + CRM dark-mode infra | `feat/phase02-foundation` → split as needed | ⬜ next | — |
+| **Phase 01** | Repo audit + master plan + 8 docs | `feat/phase02-foundation` | ✅ committed (`b90a596`) | — |
+| **A (mobile)** | Light/Dark/System **preference** (persisted, instant) + `ThemeSelector` + theme-driven layout bg | `feat/phase02-foundation` | 🟦 done, typecheck+lint green; PR pending | — |
+| **A (CRM)** | Dark theme for `frontend/` (net-new; tokens exist, no dark block) | — | ⬜ | — |
 | **B** | Customer app redesign | — | ⬜ | waits on A |
 | **C** | Partner app redesign | — | ⬜ | waits on A |
 | **D** | Razorpay payments (wire into existing ledger) | — | ⛔ | Razorpay test keys |
@@ -30,6 +31,10 @@ _Baseline `origin/main @ 1c83a02`, head `de1035e6959b`. Updated as tracks land. 
 2. **Admin password** ≠ Vercel `SEED_ADMIN_PASSWORD` — admin-session revoke deferred until user resets or says skip.
 3. **Branch drift**: `feat/discovery-enrichment` (checkout) + local `main` are behind `origin/main`. All work branches off `origin/main`. Stale worktrees untouched.
 4. **DB migrations to prod** require explicit user approval (standing instruction) — not run autonomously.
+
+## Scope corrections (audits ran on the stale branch)
+- The mobile design system is **already built on origin/main** (`src/design/`: tokens w/ full light+dark palettes, ThemeProvider, real icons, haptics, reduced-motion, component library). Track A's only real gap was the user **Light/Dark/System preference** + persistence + selector — now done. Screen redesign (B/C) is therefore **re-skin/extend**, and much may already be migrated on origin/main — re-verify screen state before scoping B/C (do not trust the stale-branch audit).
+- Brand palette is **crimson/saffron/gold on ivory** (real logo/site), not the brief's amber proposal.
 
 ## Decision log
 - **Realtime transport** → Supabase Realtime (authenticated) + polling fallback; DB authoritative. Rationale: Vercel serverless can't hold sockets; no new paid infra; reuses existing Supabase.

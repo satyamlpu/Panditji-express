@@ -2,6 +2,8 @@
 
 _Premium Indian spiritual-marketplace identity. Clean, trustworthy, commercially mature. Rapido/Uber booking clarity + Apple-grade restraint + authentic spiritual warmth. Light default; dark + system supported. Avoid: excessive darkness, generic templates, random gradients, heavy glassmorphism, oversized cards, clutter, poor contrast._
 
+> **Status (origin/main): the mobile design system is already implemented** in `*/src/design/` (shared byte-identically across both apps): 3-layer tokens (`tokens.ts`), `ThemeProvider` (`theme.tsx`), a real icon set (`icons.tsx`, not emoji), haptics, reduced-motion, status-bar control, and a full component library (`components/`). The official brand is **Kumkum Crimson + Agni Saffron + Swarna Gold on Parchment Ivory** — the amber palette the Phase-02 brief proposed is **superseded by this existing brand**. Track A's remaining work was the user-facing **Light/Dark/System preference** (persisted, instant) + `ThemeSelector` — now added. The CRM (`frontend/`) still needs a dark theme (net-new).
+
 ## 1. Token architecture (3 layers)
 
 ```
