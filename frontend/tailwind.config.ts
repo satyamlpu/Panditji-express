@@ -42,6 +42,7 @@ const config: Config = {
         line: "var(--line)",
         brand: "var(--brand)",
         "brand-hover": "var(--brand-hover)",
+        "brand-strong": "var(--brand-strong)",
         accent: "var(--accent)",
         "accent-hover": "var(--accent-hover)",
         ring: "var(--ring)",

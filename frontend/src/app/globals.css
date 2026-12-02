@@ -37,6 +37,9 @@
   --line: #ead9c4; /* warm ivory border */
   --brand: var(--kumkum);
   --brand-hover: var(--kumkum-dark);
+  /* Solid-fill brand for buttons carrying white text — dark enough for WCAG AA
+     (white ≈ 6.4:1). `--brand` stays the lighter hue for text/icons/borders. */
+  --brand-strong: #9a1c24;
   --accent: var(--saffron);
   --accent-hover: var(--saffron-dark);
   --ring: var(--kumkum);
@@ -94,6 +97,9 @@
   --line: #3a2f25; /* warm hairline border */
   --brand: var(--kumkum);
   --brand-hover: #f3717a;
+  /* Solid-fill brand for white-text buttons — dark crimson, AA on dark (white ≈ 6.5:1).
+     `--brand` (#ec5b63) remains the lighter foreground hue for text/icons on dark. */
+  --brand-strong: #b7141d;
   --accent: var(--saffron);
   --accent-hover: var(--saffron-dark);
   --ring: var(--kumkum);
