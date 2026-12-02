@@ -56,16 +56,27 @@ export interface BookingDetail {
   service_title: string;
   price_display: string;
   address_line: string;
+  /** Puja location (customer destination) coordinates. */
+  dest_lat: number;
+  dest_lng: number;
   assigned_pandit: { id: string; name: string | null } | null;
 }
 
 /** Live-tracking snapshot for an assigned booking. */
 export interface Tracking {
+  booking_status: string;
   has_location: boolean;
+  /** Assigned partner's last shared live position (null until they share it). */
+  lat: number | null;
+  lng: number | null;
+  updated_at: string | null;
   eta_minutes: number | null;
   freshness_seconds: number | null;
   is_stale: boolean;
   pandit_name: string | null;
+  /** Puja destination (customer) coordinates. */
+  dest_lat: number;
+  dest_lng: number;
 }
 
 /** One entry in a booking's status history. */

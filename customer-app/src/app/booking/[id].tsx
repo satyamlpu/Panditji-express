@@ -2,9 +2,10 @@ import { useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { ApiError } from "../../lib/api";
+import { razorpayEnabled } from "../../lib/env";
 import { usePolling } from "../../hooks";
-import { BookingTimeline } from "../../components";
-import { bookingsService } from "../../services";
+import { BookingTimeline, TrackingMap, RazorpayCheckout, type CheckoutOutcome } from "../../components";
+import { bookingsService, paymentsService, type RazorpayOrder } from "../../services";
 import type { BookingDetail as Booking, BookingEvent, Tracking } from "../../types";
 import {
   Avatar,
@@ -35,6 +36,9 @@ export default function BookingDetail() {
   const [events, setEvents] = useState<BookingEvent[]>([]);
   const [track, setTrack] = useState<Tracking | null>(null);
   const [paid, setPaid] = useState(false);
+  const [awaitingConfirm, setAwaitingConfirm] = useState(false);
+  const [order, setOrder] = useState<RazorpayOrder | null>(null);
+  const [checkoutVisible, setCheckoutVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
@@ -63,21 +67,56 @@ export default function BookingDetail() {
   // Poll live until the booking reaches a terminal state, then stop.
   usePolling(refresh, 4000, !b || !TERMINAL.includes(b.status));
 
+  // Settle the booking. When Razorpay is configured client-side AND the backend
+  // runs the razorpay provider, open the hosted checkout; otherwise fall back to
+  // the sandbox mock path so a booking still completes. Success is never trusted
+  // from the client — the backend confirms via its signed webhook.
   async function pay() {
     setBusy(true);
     setMsg(null);
     setErr(null);
     try {
-      await bookingsService.pay(id);
-      setPaid(true);
-      setMsg("Payment successful.");
-      haptics.success();
+      if (razorpayEnabled()) {
+        try {
+          const o = await paymentsService.createRazorpayOrder(id);
+          setOrder(o);
+          setCheckoutVisible(true);
+          return; // outcome handled by onCheckoutResult
+        } catch (e) {
+          // provider_disabled (backend still on mock) → fall through to mock pay.
+          if (!(e instanceof ApiError) || e.code !== "provider_disabled") throw e;
+        }
+      }
+      await mockPay();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Payment failed");
       haptics.error();
     } finally {
       setBusy(false);
     }
+  }
+
+  async function mockPay() {
+    await bookingsService.pay(id);
+    setPaid(true);
+    setMsg("Payment successful.");
+    haptics.success();
+  }
+
+  function onCheckoutResult(outcome: CheckoutOutcome) {
+    setCheckoutVisible(false);
+    setOrder(null);
+    if (outcome === "success") {
+      // Do NOT mark paid from the client; the webhook confirms server-side.
+      setAwaitingConfirm(true);
+      setMsg("Payment submitted — we'll confirm it shortly.");
+      haptics.success();
+      void refresh();
+    } else if (outcome === "failed") {
+      setErr("The payment could not be completed. You can try again.");
+      haptics.error();
+    }
+    // "dismissed" — customer closed the sheet; silently return to the booking.
   }
 
   async function submitReview() {
@@ -171,30 +210,28 @@ export default function BookingDetail() {
 
       {assigned && track ? (
         <Card style={{ borderColor: colors.primary }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.sm }}>
             <Icon name="navigation" size={18} color={colors.primary} />
             <Txt variant="bodyStrong">Live tracking</Txt>
           </View>
-          {track.has_location ? (
-            <>
-              <Txt variant="display" color={colors.primary} style={{ marginTop: spacing.sm }}>
-                ~{track.eta_minutes} min
-              </Txt>
-              <Txt variant="caption" color={track.is_stale ? colors.error : colors.inkMuted} style={{ marginTop: 2 }}>
-                {track.is_stale ? "Location may be outdated" : `Updated ${track.freshness_seconds}s ago`}
-              </Txt>
-            </>
-          ) : (
-            <Txt variant="callout" color={colors.inkSecondary} style={{ marginTop: 6 }}>
-              Waiting for the Panditji to share their location…
-            </Txt>
-          )}
+          <TrackingMap tracking={track} />
         </Card>
       ) : null}
 
       {/* Payment */}
-      {(assigned || b.status === "completed") && !paid ? (
+      {(assigned || b.status === "completed") && !paid && !awaitingConfirm ? (
         <Button label="Pay now" variant="gradient" icon="payments" onPress={pay} loading={busy} />
+      ) : null}
+      {awaitingConfirm && !paid ? (
+        <Card style={{ borderColor: colors.warning }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+            <Icon name="clock" size={18} color={colors.warning} />
+            <Txt variant="bodyStrong" color={colors.warning}>Confirming payment…</Txt>
+          </View>
+          <Txt variant="caption" color={colors.inkSecondary} style={{ marginTop: 4 }}>
+            Your payment is being verified securely. This updates automatically.
+          </Txt>
+        </Card>
       ) : null}
       {paid ? (
         <Card style={{ borderColor: colors.success }}>
@@ -204,6 +241,13 @@ export default function BookingDetail() {
           </View>
         </Card>
       ) : null}
+
+      <RazorpayCheckout
+        visible={checkoutVisible}
+        order={order}
+        description={b.service_title}
+        onResult={onCheckoutResult}
+      />
 
       {/* Review */}
       {b.status === "completed" && !reviewed ? (

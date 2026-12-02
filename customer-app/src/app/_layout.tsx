@@ -4,6 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider } from "../lib/auth";
 import { I18nProvider } from "../lib/i18n";
+import { NotificationsGate } from "../lib/notifications";
 import { OfflineBanner } from "../components/OfflineBanner";
 import { ThemeProvider, useTheme } from "../design";
 import "../lib/observability";
@@ -36,6 +37,7 @@ function ThemedStack() {
         <Stack.Screen name="book/[slug]" options={{ title: "Confirm booking" }} />
         <Stack.Screen name="booking/[id]" options={{ title: "Your booking" }} />
       </Stack>
+      <NotificationsGate />
       <OfflineBanner />
     </>
   );

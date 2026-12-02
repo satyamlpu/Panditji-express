@@ -15,3 +15,6 @@ export {
   type CreateAddressInput,
 } from "./account";
 export { supportService } from "./support";
+export { geoService, type GeocodeResult, type RouteResult } from "./geo";
+export { paymentsService, type RazorpayOrder } from "./payments";
+export { pushService } from "./push";

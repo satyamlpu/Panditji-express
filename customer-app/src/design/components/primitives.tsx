@@ -126,7 +126,7 @@ export function Button({
           : colors.primary;
   const bg =
     variant === "primary"
-      ? colors.primary
+      ? colors.primarySolid
       : variant === "secondary"
         ? colors.primaryTint
         : variant === "danger"

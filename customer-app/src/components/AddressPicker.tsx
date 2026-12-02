@@ -49,7 +49,7 @@ export function AddressPicker({
                 width: 36,
                 height: 36,
                 borderRadius: 18,
-                backgroundColor: selected ? colors.primary : colors.surfaceAlt,
+                backgroundColor: selected ? colors.primarySolid : colors.surfaceAlt,
                 alignItems: "center",
                 justifyContent: "center",
               }}
