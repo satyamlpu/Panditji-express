@@ -88,7 +88,7 @@ export default function TicketDetailScreen() {
             maxWidth: "88%",
             backgroundColor: mine(m.author) ? colors.primaryTint : colors.surface,
             borderWidth: 1,
-            borderColor: mine(m.author) ? colors.primary : colors.border,
+            borderColor: mine(m.author) ? colors.primaryText : colors.border,
             borderRadius: radius.lg,
             padding: spacing.md,
           }}

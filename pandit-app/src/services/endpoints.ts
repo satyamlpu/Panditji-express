@@ -29,6 +29,10 @@ export const ENDPOINTS = {
       `${V1}/partner/booking-requests/${id}/${action}`,
     verification: `${V1}/partner/verification`,
     verificationDocuments: `${V1}/partner/verification/documents`,
+    pushToken: `${V1}/partner/push-token`,
+  },
+  geo: {
+    route: `${V1}/geo/route`,
   },
   notifications: {
     list: `${V1}/partner/notifications`,

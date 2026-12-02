@@ -6,6 +6,13 @@
 export { ENDPOINTS } from "./endpoints";
 export { authService } from "./auth";
 export { discoveryService } from "./discovery";
-export { partnerService, bookingsService, offersService, type OnboardInput } from "./partner";
+export {
+  partnerService,
+  bookingsService,
+  offersService,
+  geoService,
+  type OnboardInput,
+  type RouteResult,
+} from "./partner";
 export { verificationService } from "./verification";
 export { notificationsService, supportService } from "./support";

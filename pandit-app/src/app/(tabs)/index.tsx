@@ -215,7 +215,7 @@ export default function Dashboard() {
                   paddingHorizontal: spacing.lg,
                   paddingVertical: 9,
                   borderRadius: radius.pill,
-                  backgroundColor: online ? colors.success : colors.primary,
+                  backgroundColor: online ? colors.successStrong : colors.primary,
                   opacity: toggling ? 0.6 : 1,
                 }}
               >
@@ -248,10 +248,10 @@ export default function Dashboard() {
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: spacing.md }}>
               <PriceDisplay value={active.price_display} />
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <Txt variant="label" color={colors.primary}>
+                <Txt variant="label" color={colors.primaryText}>
                   Open job
                 </Txt>
-                <Icon name="forward" size={16} color={colors.primary} />
+                <Icon name="forward" size={16} color={colors.primaryText} />
               </View>
             </View>
           </Card>

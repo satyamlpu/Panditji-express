@@ -14,7 +14,7 @@ type Tone = "primary" | "success" | "warning" | "danger" | "neutral" | "info" | 
 function toneColors(colors: Theme["colors"], tone: Tone) {
   switch (tone) {
     case "primary":
-      return { fg: colors.primary, bg: colors.primaryTint };
+      return { fg: colors.primaryText, bg: colors.primaryTint };
     case "success":
       return { fg: colors.success, bg: colors.successTint };
     case "warning":
@@ -113,8 +113,8 @@ export function VerifiedBadge({ size = "md" }: { size?: "sm" | "md" }) {
   const s = size === "sm" ? 13 : 15;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <Icon name="verified" size={s} color={colors.primary} />
-      <Text style={{ color: colors.primary, fontWeight: "700", fontSize: size === "sm" ? 11.5 : 12.5 }}>
+      <Icon name="verified" size={s} color={colors.primaryText} />
+      <Text style={{ color: colors.primaryText, fontWeight: "700", fontSize: size === "sm" ? 11.5 : 12.5 }}>
         Verified
       </Text>
     </View>
@@ -181,9 +181,9 @@ export function Avatar({
       }}
     >
       {initials ? (
-        <Text style={{ color: colors.primary, fontWeight: "800", fontSize: size * 0.36 }}>{initials}</Text>
+        <Text style={{ color: colors.primaryText, fontWeight: "800", fontSize: size * 0.36 }}>{initials}</Text>
       ) : (
-        <Icon name={icon} size={size * 0.5} color={colors.primary} />
+        <Icon name={icon} size={size * 0.5} color={colors.primaryText} />
       )}
     </View>
   );
