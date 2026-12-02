@@ -56,8 +56,8 @@ export default function Jobs() {
                 />
                 {active ? (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 6, marginLeft: spacing.xs }}>
-                    <Icon name="navigation" size={13} color={colors.primary} />
-                    <Txt variant="caption" color={colors.primary}>
+                    <Icon name="navigation" size={13} color={colors.primaryText} />
+                    <Txt variant="caption" color={colors.primaryText}>
                       Tap to manage this puja
                     </Txt>
                   </View>

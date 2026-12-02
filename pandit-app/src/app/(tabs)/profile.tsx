@@ -81,7 +81,7 @@ export default function Profile() {
 
         <Card>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Icon name="location" size={16} color={colors.primary} />
+            <Icon name="location" size={16} color={colors.primaryText} />
             <Txt variant="bodyStrong">{me.city ?? "—"}</Txt>
           </View>
         </Card>
@@ -108,7 +108,7 @@ export default function Profile() {
               {me.capabilities.map((c) => (
                 <Card key={c.service_id}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-                    <Icon name="blessing" size={18} color={colors.primary} />
+                    <Icon name="blessing" size={18} color={colors.primaryText} />
                     <Txt variant="bodyStrong">{c.title}</Txt>
                   </View>
                 </Card>
@@ -126,14 +126,14 @@ export default function Profile() {
           <SectionHeader title={t("appearance")} />
           <Card>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: spacing.md }}>
-              <Icon name="night" size={16} color={colors.primary} />
+              <Icon name="night" size={16} color={colors.primaryText} />
               <Txt variant="label" color={colors.inkSecondary}>
                 {t("theme").toUpperCase()}
               </Txt>
             </View>
             <ThemeSelector />
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.lg, marginBottom: spacing.sm }}>
-              <Icon name="language" size={16} color={colors.primary} />
+              <Icon name="language" size={16} color={colors.primaryText} />
               <Txt variant="label" color={colors.inkSecondary}>
                 {t("language").toUpperCase()}
               </Txt>
@@ -160,7 +160,7 @@ export default function Profile() {
                   justifyContent: "center",
                 }}
               >
-                <Icon name="alertsActive" size={18} color={colors.primary} />
+                <Icon name="alertsActive" size={18} color={colors.primaryText} />
               </View>
               <View style={{ flex: 1 }}>
                 <Txt variant="bodyStrong">{t("incomingSound")}</Txt>
@@ -241,7 +241,7 @@ function LinkRow({ icon, label, onPress, first }: { icon: IconName; label: strin
         borderRadius: radius.lg,
       }}
     >
-      <Icon name={icon} size={20} color={colors.primary} />
+      <Icon name={icon} size={20} color={colors.primaryText} />
       <Txt variant="bodyStrong" style={{ flex: 1 }}>
         {label}
       </Txt>

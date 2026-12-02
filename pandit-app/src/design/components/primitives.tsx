@@ -118,21 +118,21 @@ export function Button({
 
   const fg =
     variant === "outline" || variant === "ghost"
-      ? colors.primary
+      ? colors.primaryText
       : variant === "gradient"
-        ? palette.white // the emerald gradient is always dark — keep text light in both schemes
+        ? palette.white // the crimson gradient is always dark — keep text light in both schemes
         : variant === "primary" || variant === "danger"
           ? colors.onPrimary
-          : colors.primary;
+          : colors.primaryText;
   const bg =
     variant === "primary"
       ? colors.primary
       : variant === "secondary"
         ? colors.primaryTint
         : variant === "danger"
-          ? colors.error
+          ? colors.errorStrong // dark-safe red under white text (AA)
           : "transparent";
-  const secFg = variant === "secondary" ? colors.primary : fg;
+  const secFg = variant === "secondary" ? colors.primaryText : fg;
 
   const inner = (
     <View
@@ -146,7 +146,7 @@ export function Button({
       }}
     >
       {loading ? (
-        <ActivityIndicator color={variant === "gradient" ? palette.white : variant === "primary" || variant === "danger" ? colors.onPrimary : colors.primary} />
+        <ActivityIndicator color={variant === "gradient" ? palette.white : variant === "primary" || variant === "danger" ? colors.onPrimary : colors.primaryText} />
       ) : (
         <>
           {icon ? <Icon name={icon} size={fontSize + 3} color={secFg} /> : null}
@@ -163,7 +163,7 @@ export function Button({
     opacity: isOff ? 0.5 : 1,
     alignSelf: full ? "stretch" : "flex-start",
     borderWidth: variant === "outline" ? 1.5 : 0,
-    borderColor: colors.primary,
+    borderColor: colors.primaryText,
     ...(variant === "primary" || variant === "danger" || variant === "gradient" ? elevation.e1 : {}),
   };
 
@@ -254,16 +254,16 @@ export function Chip({
         paddingVertical: spacing.sm,
         borderRadius: radius.pill,
         borderWidth: 1.5,
-        borderColor: selected ? colors.primary : colors.border,
+        borderColor: selected ? colors.primaryText : colors.border,
         backgroundColor: selected ? colors.primaryTint : colors.surface,
         marginRight: spacing.sm,
         marginBottom: spacing.sm,
       }}
     >
-      {selected ? <Icon name="check" size={15} color={colors.primary} /> : icon ? (
+      {selected ? <Icon name="check" size={15} color={colors.primaryText} /> : icon ? (
         <Icon name={icon} size={15} color={colors.inkSecondary} />
       ) : null}
-      <Text style={{ color: selected ? colors.primary : colors.inkSecondary, fontWeight: "600", fontSize: 13 }}>
+      <Text style={{ color: selected ? colors.primaryText : colors.inkSecondary, fontWeight: "600", fontSize: 13 }}>
         {label}
       </Text>
     </PressableScale>
@@ -298,8 +298,8 @@ export function SectionHeader({
       <Txt variant="h3">{title}</Txt>
       {actionLabel ? (
         <Pressable onPress={onAction} hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-          <Text style={{ color: colors.primary, fontWeight: "600", fontSize: 13 }}>{actionLabel}</Text>
-          <Icon name="chevron" size={15} color={colors.primary} />
+          <Text style={{ color: colors.primaryText, fontWeight: "600", fontSize: 13 }}>{actionLabel}</Text>
+          <Icon name="chevron" size={15} color={colors.primaryText} />
         </Pressable>
       ) : null}
     </View>

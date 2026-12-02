@@ -19,7 +19,7 @@ export function OfflineBanner() {
         left: 0,
         right: 0,
         bottom: 0,
-        backgroundColor: colors.error,
+        backgroundColor: colors.errorStrong,
         paddingTop: 10,
         paddingBottom: insets.bottom + 10,
         paddingHorizontal: 16,

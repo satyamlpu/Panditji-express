@@ -87,7 +87,7 @@ export function Loading({ label }: { label?: string }) {
   const colors = useColors();
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.huge, backgroundColor: colors.bg, gap: spacing.md }}>
-      <ActivityIndicator color={colors.primary} size="large" />
+      <ActivityIndicator color={colors.primaryText} size="large" />
       {label ? <Txt variant="callout" color={colors.inkSecondary}>{label}</Txt> : null}
     </View>
   );
@@ -123,7 +123,7 @@ export function EmptyState({
           marginBottom: spacing.lg,
         }}
       >
-        <Icon name={icon} size={30} color={colors.primary} />
+        <Icon name={icon} size={30} color={colors.primaryText} />
       </View>
       <Txt variant="h3" style={{ textAlign: "center" }}>
         {title}

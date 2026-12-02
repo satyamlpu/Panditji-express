@@ -84,11 +84,18 @@ export interface SemanticColors {
   /** scrim behind modals & sheets */
   scrim: string;
 
-  primary: string;
+  primary: string; // solid fill under `onPrimary` text (buttons, pills)
   primaryStrong: string; // deep emerald
   primaryPressed: string;
   onPrimary: string;
   primaryTint: string; // soft wash for selected/active backgrounds
+  /**
+   * Brand colour for TEXT / ICONS / thin borders drawn on a light or dark
+   * surface. In dark mode this is brighter than `primary` so it meets WCAG AA as
+   * a foreground (the darker `primary` is reserved for fills that carry white
+   * text). In light mode it equals `primary`, so nothing changes.
+   */
+  primaryText: string;
 
   accent: string; // sacred gold
   accentTint: string;
@@ -104,10 +111,14 @@ export interface SemanticColors {
 
   error: string;
   errorTint: string;
+  /** Solid error fill that carries white text (danger button, offline banner). */
+  errorStrong: string;
   warning: string;
   warningTint: string;
   success: string;
   successTint: string;
+  /** Solid success fill that carries white text (e.g. the "online" pill). */
+  successStrong: string;
   info: string;
   infoTint: string;
 
@@ -129,6 +140,7 @@ export const lightColors: SemanticColors = {
   primaryPressed: palette.crimson700,
   onPrimary: palette.white,
   primaryTint: palette.crimsonTint,
+  primaryText: palette.crimson, // same as primary in light — no visual change
 
   accent: palette.gold,
   accentTint: palette.goldTint,
@@ -144,10 +156,12 @@ export const lightColors: SemanticColors = {
 
   error: palette.error,
   errorTint: palette.errorTint,
+  errorStrong: palette.error, // #DC2626 — white text ≥ 4.5:1
   warning: palette.warning,
   warningTint: palette.warningTint,
   success: palette.success,
   successTint: palette.successTint,
+  successStrong: palette.success, // #1C7A3F — white text ≥ 4.5:1
   info: palette.info,
   infoTint: palette.infoTint,
 
@@ -163,11 +177,14 @@ export const darkColors: SemanticColors = {
   glassBorder: "rgba(255,255,255,0.08)",
   scrim: "rgba(0,0,0,0.62)",
 
-  primary: palette.crimson500,
+  primary: palette.crimson500, // #B23540 — white text 6:1 (fills only)
   primaryStrong: palette.crimson,
   primaryPressed: palette.crimson400,
   onPrimary: palette.white,
   primaryTint: palette.crimsonTintDk,
+  // Brighter crimson for text/icons/borders on dark surfaces (≥5:1 on surface,
+  // bg and primaryTint). `primary` (#B23540) is too dark as a foreground here.
+  primaryText: "#E58A93",
 
   accent: palette.goldSoft,
   accentTint: palette.goldTintDk,
@@ -183,10 +200,12 @@ export const darkColors: SemanticColors = {
 
   error: "#F87171",
   errorTint: palette.errorTintDk,
+  errorStrong: "#C1121F", // white text 6.2:1 (bright #F87171 fails white at 2.8:1)
   warning: "#FBBF24",
   warningTint: palette.warningTintDk,
   success: "#4ADE80",
   successTint: palette.successTintDk,
+  successStrong: palette.success, // #1C7A3F — white text 5.4:1 (bright #4ADE80 fails at 1.7:1)
   info: "#60A5FA",
   infoTint: palette.infoTintDk,
 

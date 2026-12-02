@@ -87,7 +87,7 @@ export function GlassTabBar({
                 <Icon
                   name={icons[route.name] ?? "home"}
                   size={22}
-                  color={focused ? colors.primary : colors.inkMuted}
+                  color={focused ? colors.primaryText : colors.inkMuted}
                   strokeWidth={focused ? 2.4 : 2}
                 />
                 <Text
@@ -95,7 +95,7 @@ export function GlassTabBar({
                   style={{
                     fontSize: 11,
                     fontWeight: focused ? "700" : "500",
-                    color: focused ? colors.primary : colors.inkMuted,
+                    color: focused ? colors.primaryText : colors.inkMuted,
                   }}
                 >
                   {label}

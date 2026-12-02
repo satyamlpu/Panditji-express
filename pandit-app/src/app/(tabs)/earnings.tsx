@@ -110,7 +110,7 @@ export default function Earnings() {
                     justifyContent: "center",
                   }}
                 >
-                  <Icon name="wallet" size={18} color={colors.primary} />
+                  <Icon name="wallet" size={18} color={colors.primaryText} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Txt variant="bodyStrong">Payout statements</Txt>

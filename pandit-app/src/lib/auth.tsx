@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { setToken, setUnauthorizedHandler } from "./api";
 import { storageDelete, storageMigrate, storageSet } from "./storage";
+import { registerPushToken, resetPushRegistration } from "./push";
 
 const KEY = "pje_partner_token";
 
@@ -30,6 +31,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (t) {
           setTok(t);
           setToken(t);
+          // Already signed in on launch — (re)register the device push token.
+          void registerPushToken();
         }
       } catch {
         // storage unavailable — stay signed out
@@ -54,12 +57,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setTok(t);
     setToken(t);
     await storageSet(KEY, t);
+    // Register this device for new-offer push now that we're authenticated.
+    void registerPushToken();
   };
 
   const signOut = async () => {
     setTok(null);
     setToken(null);
     await storageDelete(KEY);
+    resetPushRegistration();
   };
 
   return <Ctx.Provider value={{ token, loading, signIn, signOut }}>{children}</Ctx.Provider>;

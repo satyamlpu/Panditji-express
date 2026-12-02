@@ -32,6 +32,51 @@ export const partnerService = {
   heartbeat() {
     return api.post(ENDPOINTS.partner.heartbeat);
   },
+
+  /**
+   * Register a device push token (Expo push token, or a raw FCM/APNs token) so
+   * the backend can deliver new-offer notifications. Best-effort; the caller
+   * swallows failures (push is an enhancement, never a blocker).
+   */
+  registerPushToken(token: string, platform: string) {
+    return api.post<{ ok: boolean }>(ENDPOINTS.partner.pushToken, { token, platform });
+  },
+};
+
+/** The road-route result returned by the backend geo API. */
+export interface RouteResult {
+  distance_m: number;
+  distance_text: string;
+  duration_s: number;
+  duration_text: string;
+  source: string;
+}
+
+/**
+ * Geo helpers. The backend's road-route endpoint is gated behind a server-side
+ * Maps key; when that key is unset it returns 503 `provider_disabled`, and when
+ * no road route exists it returns `{ found: false }`. Callers treat any of those
+ * as "no route" and fall back to a labelled straight-line estimate — a
+ * road distance is never fabricated client-side.
+ */
+export const geoService = {
+  async route(
+    origin: { lat: number; lng: number },
+    dest: { lat: number; lng: number },
+  ): Promise<RouteResult | null> {
+    const q =
+      `?origin_lat=${origin.lat}&origin_lng=${origin.lng}` +
+      `&dest_lat=${dest.lat}&dest_lng=${dest.lng}`;
+    try {
+      const r = await api.get<{ found: boolean; route: RouteResult | null }>(
+        ENDPOINTS.geo.route + q,
+      );
+      return r.found ? r.route : null;
+    } catch {
+      // provider disabled (503) / network — no road route available.
+      return null;
+    }
+  },
 };
 
 /** Bookings the Panditji is assigned to, and their lifecycle transitions. */

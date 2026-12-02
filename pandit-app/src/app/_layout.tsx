@@ -7,6 +7,7 @@ import { AuthProvider } from "../lib/auth";
 import { I18nProvider } from "../lib/i18n";
 import { OfflineBanner } from "../components/OfflineBanner";
 import { initNotifications } from "../lib/notifications";
+import { initPushDeepLinks } from "../lib/push";
 import { initSoundPref } from "../lib/soundPrefs";
 import { ThemeProvider, useTheme } from "../design";
 import "../lib/observability";
@@ -52,6 +53,10 @@ function RootLayout() {
   useEffect(() => {
     initSoundPref();
     initNotifications();
+    // Deep-link taps on new-offer notifications (foreground / background / cold
+    // start) to the dashboard, where the live offer + in-app alert are shown.
+    const cleanup = initPushDeepLinks();
+    return cleanup;
   }, []);
 
   return (
