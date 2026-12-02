@@ -107,7 +107,7 @@ export function Stepper({ qty, onDec, onInc }: { qty: number; onDec: () => void;
       style={{
         flexDirection: "row",
         alignItems: "center",
-        backgroundColor: colors.primary,
+        backgroundColor: colors.primarySolid,
         borderRadius: radius.sm,
         height: 36,
         paddingHorizontal: 2,
@@ -149,7 +149,7 @@ export function AddToggle({
         borderRadius: radius.sm,
         borderWidth: 1.5,
         borderColor: colors.primary,
-        backgroundColor: added ? colors.primary : colors.primaryTint,
+        backgroundColor: added ? colors.primarySolid : colors.primaryTint,
       }}
     >
       {added ? <Icon name="check" size={15} color={colors.onPrimary} /> : null}

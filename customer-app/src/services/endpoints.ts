@@ -36,7 +36,14 @@ export const ENDPOINTS = {
   },
   payments: {
     mockPay: `${V1}/payments/mock/pay`,
+    razorpayOrder: `${V1}/payments/razorpay/order`,
   },
+  geo: {
+    geocode: (q: string) => `${V1}/geo/geocode?q=${encodeURIComponent(q)}`,
+    route: (oLat: number, oLng: number, dLat: number, dLng: number) =>
+      `${V1}/geo/route?origin_lat=${oLat}&origin_lng=${oLng}&dest_lat=${dLat}&dest_lng=${dLng}`,
+  },
+  pushToken: `${V1}/customer/push-token`,
   support: {
     tickets: `${V1}/customer/support/tickets`,
     ticket: (id: string) => `${V1}/customer/support/tickets/${id}`,

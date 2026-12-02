@@ -4,10 +4,10 @@ import { Pressable, ScrollView, View } from "react-native";
 import { Image } from "expo-image";
 import { ApiError } from "../../lib/api";
 import { SAMAGRI, pujaImage } from "../../lib/catalog";
-import { FALLBACK_COORD } from "../../lib/location";
+import { FALLBACK_COORD, getCurrentCoord, type Coord } from "../../lib/location";
 import { useResource } from "../../hooks";
-import { PriceBreakdown, AddressPicker } from "../../components";
-import { addressesService, bookingsService, discoveryService } from "../../services";
+import { PriceBreakdown, AddressPicker, LocationMapPicker } from "../../components";
+import { addressesService, bookingsService, discoveryService, geoService } from "../../services";
 import type { Address, NearbyPandit, Service } from "../../types";
 import {
   AddToggle,
@@ -66,6 +66,12 @@ export default function BookScreen() {
 
   const [selectedAddr, setSelectedAddr] = useState<Address | null>(null);
   const [freeAddress, setFreeAddress] = useState("");
+  // Real device coordinates for the free-text ("new location") path. Replaces the
+  // neutral regional fallback once GPS or a map pin provides a precise point.
+  const [freeCoord, setFreeCoord] = useState<Coord | null>(null);
+  const [pinLabel, setPinLabel] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locNote, setLocNote] = useState<string | null>(null);
   const [samagri, setSamagri] = useState<string[]>([]);
   const [mode, setMode] = useState<Mode>("immediate");
   const [dayIdx, setDayIdx] = useState(0);
@@ -89,8 +95,71 @@ export default function BookScreen() {
   const days = useMemo(() => nextDays(5), []);
 
   const hasSaved = (addresses?.length ?? 0) > 0;
-  const addressLine = selectedAddr ? selectedAddr.line : freeAddress.trim();
-  const coord = selectedAddr ? { lat: selectedAddr.lat, lng: selectedAddr.lng } : FALLBACK_COORD;
+  // The address line is the typed text, or the reverse-geocoded pin label when the
+  // customer only dropped a pin. Coordinates prefer a real point (saved address →
+  // detected GPS / map pin), falling back to the neutral regional coord only for
+  // the nearby query before any real location exists.
+  const addressLine = selectedAddr ? selectedAddr.line : freeAddress.trim() || (pinLabel ?? "");
+  const coord = selectedAddr
+    ? { lat: selectedAddr.lat, lng: selectedAddr.lng }
+    : freeCoord ?? FALLBACK_COORD;
+
+  // Detect the device location once when the free-text path is active and we have
+  // no precise point yet. Fully graceful: denial/blocked/unavailable just leaves
+  // the typed-address flow working.
+  async function detectLocation() {
+    setLocating(true);
+    setLocNote(null);
+    const res = await getCurrentCoord();
+    if (res.ok) {
+      setFreeCoord(res.coord);
+      const label = await geoService.labelForCoord(res.coord.lat, res.coord.lng);
+      if (label) {
+        setPinLabel(label);
+        if (!freeAddress.trim()) setFreeAddress(label);
+      }
+    } else {
+      setLocNote(
+        res.reason === "blocked"
+          ? "Location is turned off for this app. Enable it in Settings, or type your address."
+          : res.reason === "denied"
+            ? "No problem — type your address, or allow location to auto-fill it."
+            : "Couldn't detect your location. Please type your address.",
+      );
+    }
+    setLocating(false);
+  }
+
+  // Auto-detect the device location once the free-text path is active (no saved
+  // address) and we have no precise point yet. State is only set after the async
+  // lookup resolves, and every failure degrades to the typed-address flow.
+  useEffect(() => {
+    if (hasSaved || !addresses || freeCoord) return;
+    let active = true;
+    (async () => {
+      const res = await getCurrentCoord();
+      if (!active) return;
+      if (res.ok) {
+        setFreeCoord(res.coord);
+        const label = await geoService.labelForCoord(res.coord.lat, res.coord.lng);
+        if (active && label) {
+          setPinLabel(label);
+          setFreeAddress((cur) => (cur.trim() ? cur : label));
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [hasSaved, addresses, freeCoord]);
+
+  // Keep the pin label fresh as the customer drags the map pin.
+  async function onPinMove(c: Coord) {
+    setFreeCoord(c);
+    const label = await geoService.labelForCoord(c.lat, c.lng);
+    setPinLabel(label);
+    if (label && !freeAddress.trim()) setFreeAddress(label);
+  }
 
   // Live nearby availability around the chosen location. Keeps the previous
   // list visible while re-fetching when the chosen address changes.
@@ -312,6 +381,24 @@ export default function BookScreen() {
                 onChangeText={setFreeAddress}
                 placeholder="House / street / area"
               />
+              <Pressable
+                onPress={detectLocation}
+                disabled={locating}
+                style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: spacing.sm, opacity: locating ? 0.5 : 1 }}
+              >
+                <Icon name="navigation" size={14} color={colors.primary} />
+                <Txt variant="caption" color={colors.primary}>
+                  {locating ? "Detecting your location…" : "Use my current location"}
+                </Txt>
+              </Pressable>
+              {locNote ? (
+                <Txt variant="caption" color={colors.inkMuted} style={{ marginBottom: spacing.sm }}>
+                  {locNote}
+                </Txt>
+              ) : null}
+              <View style={{ marginBottom: spacing.sm }}>
+                <LocationMapPicker value={coord} onChange={onPinMove} label={pinLabel} height={180} />
+              </View>
               <Pressable
                 onPress={() => router.push("/addresses")}
                 style={{ flexDirection: "row", alignItems: "center", gap: 6 }}

@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { ApiError } from "../lib/api";
-import { FALLBACK_COORD } from "../lib/location";
+import { FALLBACK_COORD, getCurrentCoord, type Coord } from "../lib/location";
 import { useResource } from "../hooks";
-import { addressesService } from "../services";
+import { addressesService, geoService } from "../services";
 import {
   Button,
   Card,
@@ -26,8 +26,36 @@ export default function Addresses() {
   const [label, setLabel] = useState("");
   const [line, setLine] = useState("");
   const [landmark, setLandmark] = useState("");
+  const [coord, setCoord] = useState<Coord | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locNote, setLocNote] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const detect = async () => {
+    setLocating(true);
+    setLocNote(null);
+    const res = await getCurrentCoord();
+    if (res.ok) {
+      setCoord(res.coord);
+      const label = await geoService.labelForCoord(res.coord.lat, res.coord.lng);
+      if (label) {
+        setLocNote(`Pinned: ${label}`);
+        if (line.trim().length < 3) setLine(label);
+      } else {
+        setLocNote("Location pinned to this address.");
+      }
+    } else {
+      setLocNote(
+        res.reason === "blocked"
+          ? "Location is off for this app — enable it in Settings, or just type the address."
+          : res.reason === "denied"
+            ? "Allow location to pin this address, or type it below."
+            : "Couldn't detect your location — please type the address.",
+      );
+    }
+    setLocating(false);
+  };
 
   const add = async () => {
     if (line.trim().length < 3) {
@@ -42,13 +70,15 @@ export default function Addresses() {
         line: line.trim(),
         landmark: landmark.trim() || null,
         instructions: null,
-        lat: FALLBACK_COORD.lat,
-        lng: FALLBACK_COORD.lng,
+        lat: coord?.lat ?? FALLBACK_COORD.lat,
+        lng: coord?.lng ?? FALLBACK_COORD.lng,
       });
       setItems((prev) => [...(prev ?? []), created]);
       setLabel("");
       setLine("");
       setLandmark("");
+      setCoord(null);
+      setLocNote(null);
       haptics.success();
     } catch (e) {
       setFormError(e instanceof ApiError ? e.message : "Could not save this address.");
@@ -69,14 +99,26 @@ export default function Addresses() {
         <FormInput label="Label (optional)" icon="home" value={label} onChangeText={setLabel} placeholder="Home, Office…" />
         <FormInput label="Address line" icon="location" value={line} onChangeText={setLine} placeholder="House, street, area" />
         <FormInput label="Landmark (optional)" value={landmark} onChangeText={setLandmark} placeholder="Near…" />
+        <Pressable
+          onPress={detect}
+          disabled={locating}
+          style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: spacing.md, opacity: locating ? 0.5 : 1 }}
+        >
+          <Icon name="navigation" size={14} color={colors.primary} />
+          <Txt variant="caption" color={colors.primary}>
+            {locating ? "Detecting your location…" : "Use my current location"}
+          </Txt>
+        </Pressable>
         {formError ? <View style={{ marginBottom: spacing.md }}><InlineError message={formError} /></View> : null}
         <Button label={saving ? "Saving…" : "Save address"} onPress={add} loading={saving} />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.sm }}>
-          <Icon name="location" size={13} color={colors.inkMuted} />
-          <Txt variant="caption" color={colors.inkMuted}>
-            Pin-point map location is coming soon — your typed address is used for now.
-          </Txt>
-        </View>
+        {locNote ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.sm }}>
+            <Icon name="location" size={13} color={coord ? colors.success : colors.inkMuted} />
+            <Txt variant="caption" color={coord ? colors.inkSecondary : colors.inkMuted} style={{ flex: 1 }}>
+              {locNote}
+            </Txt>
+          </View>
+        ) : null}
       </Card>
 
       {items.length === 0 ? (
