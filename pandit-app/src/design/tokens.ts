@@ -22,6 +22,9 @@ export const palette = {
   crimson: "#9A1C24", // primary brand
   crimson500: "#B23540",
   crimson400: "#C85862",
+  // Foreground-grade crimson for DARK mode: light enough to clear WCAG AA (≥4.5:1)
+  // as text/icon on the dark surfaces, where #B23540 was only ~2.9–3.1:1.
+  crimsonBright: "#D4707A",
   crimsonTint: "#F7E8E6", // soft crimson wash (chips, selected)
   crimsonTintDk: "#3A1518",
 
@@ -84,18 +87,15 @@ export interface SemanticColors {
   /** scrim behind modals & sheets */
   scrim: string;
 
-  primary: string; // solid fill under `onPrimary` text (buttons, pills)
-  primaryStrong: string; // deep emerald
+  primary: string; // brand crimson — used for text / icons / borders / accents
+  /** Solid brand fill for white ("onPrimary") content — buttons, filled pills,
+   * active segments. Kept dark enough that white text clears WCAG AA in both
+   * schemes, independent of `primary` (which is foreground-grade in dark). */
+  primarySolid: string;
+  primaryStrong: string; // deep crimson (headers / gradient end)
   primaryPressed: string;
   onPrimary: string;
   primaryTint: string; // soft wash for selected/active backgrounds
-  /**
-   * Brand colour for TEXT / ICONS / thin borders drawn on a light or dark
-   * surface. In dark mode this is brighter than `primary` so it meets WCAG AA as
-   * a foreground (the darker `primary` is reserved for fills that carry white
-   * text). In light mode it equals `primary`, so nothing changes.
-   */
-  primaryText: string;
 
   accent: string; // sacred gold
   accentTint: string;
@@ -136,11 +136,11 @@ export const lightColors: SemanticColors = {
   scrim: "rgba(20,10,8,0.5)",
 
   primary: palette.crimson,
+  primarySolid: palette.crimson, // light: same crimson — appearance unchanged
   primaryStrong: palette.crimsonDeep,
   primaryPressed: palette.crimson700,
   onPrimary: palette.white,
   primaryTint: palette.crimsonTint,
-  primaryText: palette.crimson, // same as primary in light — no visual change
 
   accent: palette.gold,
   accentTint: palette.goldTint,
@@ -177,14 +177,12 @@ export const darkColors: SemanticColors = {
   glassBorder: "rgba(255,255,255,0.08)",
   scrim: "rgba(0,0,0,0.62)",
 
-  primary: palette.crimson500, // #B23540 — white text 6:1 (fills only)
+  primary: palette.crimsonBright, // foreground-grade: AA on dark surfaces
+  primarySolid: palette.crimson, // white-on-crimson fill stays AA (≈8:1)
   primaryStrong: palette.crimson,
   primaryPressed: palette.crimson400,
   onPrimary: palette.white,
   primaryTint: palette.crimsonTintDk,
-  // Brighter crimson for text/icons/borders on dark surfaces (≥5:1 on surface,
-  // bg and primaryTint). `primary` (#B23540) is too dark as a foreground here.
-  primaryText: "#E58A93",
 
   accent: palette.goldSoft,
   accentTint: palette.goldTintDk,

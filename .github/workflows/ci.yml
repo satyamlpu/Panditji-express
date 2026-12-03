@@ -134,6 +134,17 @@ jobs:
       - name: Typecheck (tsc --noEmit)
         run: npx tsc --noEmit
 
+  design-tokens:
+    name: Mobile (design-token sync)
+    runs-on: ubuntu-latest
+    # The two Expo apps share ONE design system: their src/design/tokens.ts must
+    # stay byte-identical. This fails the PR the moment they drift.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Design tokens are in sync
+        run: bash scripts/check-design-tokens.sh
+
   security:
     name: Dependency security (advisory)
     runs-on: ubuntu-latest

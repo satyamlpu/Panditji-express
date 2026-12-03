@@ -44,7 +44,7 @@ function CountdownRing({
   const r = (size - stroke) / 2;
   const circ = 2 * Math.PI * r;
   const clamped = Math.max(0, Math.min(1, fraction));
-  const progress = urgent ? colors.error : colors.primaryText;
+  const progress = urgent ? colors.error : colors.primary;
   return (
     <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
       {/* Rotate so the arc depletes from the top (12 o'clock). */}
@@ -148,11 +148,11 @@ export function OfferCard({
           backgroundColor: urgent ? colors.errorTint : colors.primaryTint,
         }}
       >
-        <Icon name={urgent ? "warning" : "alertsActive"} size={16} color={urgent ? colors.error : colors.primaryText} />
-        <Txt variant="label" color={urgent ? colors.error : colors.primaryText} style={{ flex: 1 }}>
+        <Icon name={urgent ? "warning" : "alertsActive"} size={16} color={urgent ? colors.error : colors.primary} />
+        <Txt variant="label" color={urgent ? colors.error : colors.primary} style={{ flex: 1 }}>
           {t("newRequest")}
         </Txt>
-        <Txt variant="micro" color={urgent ? colors.error : colors.primaryText}>
+        <Txt variant="micro" color={urgent ? colors.error : colors.primary}>
           {expiring ? t("expiring") : `${secondsRemaining}s ${t("toRespond")}`}
         </Txt>
       </View>
