@@ -130,7 +130,7 @@ export function Button({
       : variant === "secondary"
         ? colors.primaryTint
         : variant === "danger"
-          ? colors.error
+          ? colors.errorStrong
           : "transparent";
   const secFg = variant === "secondary" ? colors.primary : fg;
 

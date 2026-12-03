@@ -44,7 +44,7 @@ export function ThemeSelector() {
               alignItems: "center",
               justifyContent: "center",
               borderRadius: radius.pill,
-              backgroundColor: active ? colors.primary : "transparent",
+              backgroundColor: active ? colors.primarySolid : "transparent",
             }}
           >
             <Text

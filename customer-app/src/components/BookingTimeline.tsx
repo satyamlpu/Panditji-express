@@ -51,6 +51,14 @@ export function BookingTimeline({ events }: { events: BookingEvent[] }) {
           : tone === "primary"
             ? colors.primary
             : colors.inkMuted;
+  // Solid fills under white (onPrimary) content need the AA-safe strong variants —
+  // the bright scheme success/error fail white text in dark mode.
+  const toneFill = (tone: Tone) =>
+    tone === "success"
+      ? colors.successStrong
+      : tone === "danger"
+        ? colors.errorStrong
+        : toneColor(tone);
 
   return (
     <View>
@@ -68,7 +76,7 @@ export function BookingTimeline({ events }: { events: BookingEvent[] }) {
                   width: 28,
                   height: 28,
                   borderRadius: 14,
-                  backgroundColor: current ? color : colors.surfaceAlt,
+                  backgroundColor: current ? toneFill(meta.tone) : colors.surfaceAlt,
                   alignItems: "center",
                   justifyContent: "center",
                   borderWidth: current ? 0 : 1,

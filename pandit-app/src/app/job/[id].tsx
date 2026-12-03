@@ -217,7 +217,7 @@ export default function Job() {
           <Txt variant="caption" color={colors.inkMuted}>· {b.code}</Txt>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border }}>
-          <Icon name="location" size={16} color={colors.primaryText} />
+          <Icon name="location" size={16} color={colors.primary} />
           <View style={{ flex: 1 }}>
             <Txt variant="bodyStrong">{b.address_line}</Txt>
             {b.landmark ? (
@@ -261,7 +261,7 @@ export default function Job() {
                     width: 22,
                     height: 22,
                     borderRadius: 11,
-                    backgroundColor: reached ? colors.primary : colors.surfaceAlt,
+                    backgroundColor: reached ? colors.primarySolid : colors.surfaceAlt,
                     alignItems: "center",
                     justifyContent: "center",
                     borderWidth: isCurrent ? 2 : 0,
@@ -271,7 +271,7 @@ export default function Job() {
                   {reached ? <Icon name="check" size={13} color={colors.onPrimary} /> : null}
                 </View>
                 {i < FLOW.length - 1 ? (
-                  <View style={{ width: 2, flex: 1, minHeight: 18, backgroundColor: reached && currentIdx > i ? colors.primary : colors.border, marginVertical: 2 }} />
+                  <View style={{ width: 2, flex: 1, minHeight: 18, backgroundColor: reached && currentIdx > i ? colors.primarySolid : colors.border, marginVertical: 2 }} />
                 ) : null}
               </View>
               <Txt

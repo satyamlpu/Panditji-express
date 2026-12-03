@@ -80,7 +80,7 @@ export function ServiceCard({
         ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: spacing.sm }}>
           <PriceDisplay value={price} />
-          {right ?? <Icon name="forward" size={18} color={colors.primaryText} />}
+          {right ?? <Icon name="forward" size={18} color={colors.primary} />}
         </View>
       </View>
     </Card>
@@ -110,7 +110,7 @@ export function PanditCard({
   const colors = useColors();
   const langs = (languages ?? []).filter(Boolean);
   return (
-    <Card onPress={onPress} style={selected ? { borderColor: colors.primaryText, borderWidth: 1.5 } : undefined}>
+    <Card onPress={onPress} style={selected ? { borderColor: colors.primary, borderWidth: 1.5 } : undefined}>
       <View style={{ flexDirection: "row", gap: spacing.md, alignItems: "center" }}>
         <Avatar name={name} size={48} />
         <View style={{ flex: 1, gap: 3 }}>
@@ -227,7 +227,7 @@ export function NotificationCard({
             justifyContent: "center",
           }}
         >
-          <Icon name={icon} size={18} color={read ? colors.inkMuted : colors.primaryText} />
+          <Icon name={icon} size={18} color={read ? colors.inkMuted : colors.primary} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>

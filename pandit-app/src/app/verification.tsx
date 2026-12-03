@@ -89,7 +89,7 @@ export default function VerificationScreen() {
       <Card style={{ borderColor: approved ? colors.success : colors.border, borderWidth: approved ? 1.5 : 1 }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-            <Icon name={approved ? "verified" : "shield"} size={20} color={approved ? colors.success : colors.primaryText} />
+            <Icon name={approved ? "verified" : "shield"} size={20} color={approved ? colors.success : colors.primary} />
             <Txt variant="h3">Verification</Txt>
           </View>
           <StatusIndicator status={data.status} />

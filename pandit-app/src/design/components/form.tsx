@@ -33,7 +33,7 @@ export function FormInput({
 } & TextInputProps) {
   const colors = useColors();
   const [focused, setFocused] = useState(false);
-  const borderColor = error ? colors.error : focused ? colors.primaryText : colors.border;
+  const borderColor = error ? colors.error : focused ? colors.primary : colors.border;
   return (
     <View style={[{ marginBottom: spacing.lg }, style]}>
       {label ? (
@@ -54,7 +54,7 @@ export function FormInput({
           minHeight: props.multiline ? 96 : MIN_TARGET + 4,
         }}
       >
-        {icon ? <Icon name={icon} size={18} color={focused ? colors.primaryText : colors.inkMuted} /> : null}
+        {icon ? <Icon name={icon} size={18} color={focused ? colors.primary : colors.inkMuted} /> : null}
         <TextInput
           placeholderTextColor={colors.inkMuted}
           onFocus={(e) => {
@@ -107,7 +107,7 @@ export function Stepper({ qty, onDec, onInc }: { qty: number; onDec: () => void;
       style={{
         flexDirection: "row",
         alignItems: "center",
-        backgroundColor: colors.primary,
+        backgroundColor: colors.primarySolid,
         borderRadius: radius.sm,
         height: 36,
         paddingHorizontal: 2,
@@ -148,12 +148,12 @@ export function AddToggle({
         paddingHorizontal: spacing.md,
         borderRadius: radius.sm,
         borderWidth: 1.5,
-        borderColor: colors.primaryText,
+        borderColor: colors.primary,
         backgroundColor: added ? colors.primary : colors.primaryTint,
       }}
     >
       {added ? <Icon name="check" size={15} color={colors.onPrimary} /> : null}
-      <Text style={{ color: added ? colors.onPrimary : colors.primaryText, fontWeight: "700", fontSize: 13 }}>
+      <Text style={{ color: added ? colors.onPrimary : colors.primary, fontWeight: "700", fontSize: 13 }}>
         {added ? "Added" : addLabel}
       </Text>
     </PressableScale>
