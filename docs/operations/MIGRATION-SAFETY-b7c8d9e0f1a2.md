@@ -102,7 +102,35 @@ So the safe, backend-never-fails sequence is:
 **Do not enable auto-merge** until step 1 is done: auto-merge would merge →
 auto-deploy the new code before the migration, 500-ing the release endpoints.
 
-## 7. Risk
+## 7. Verification results — PostgreSQL 17 + PostGIS
+
+Run on a throwaway **PG 17.11 + PostGIS 3.6.4** cluster, built from the codebase
+to the current prod revision `e9f2a1b3c4d7`, seeded with 3 representative
+`app_release` rows (2 active production, 1 inactive beta):
+
+| Check | Result |
+|---|---|
+| Chain builds to prod head | ✅ reaches `e9f2a1b3c4d7` (single head) |
+| **Upgrade** `→ b7c8d9e0f1a2` | ✅ 10 columns + `ix_app_release_status` added |
+| Existing data preserved | ✅ 3 rows, ids + core fields identical |
+| Backfill | ✅ `status='draft'`, `is_mandatory=false` on existing rows |
+| **Downgrade** `→ e9f2a1b3c4d7` | ✅ 10 columns + index dropped, 3 rows intact |
+| Re-upgrade | ✅ columns restored |
+| **Drift idempotency** (stamp down, cols present, re-upgrade) | ✅ no error, ends at head |
+| RLS / policies / grants | ✅ unchanged (`rowsecurity=true`, no policies, grants = owner only; anon/authenticated stay revoked) |
+| **Old backend (origin/main, pre-#50) vs migrated DB** | ✅ `GET /public/app-releases` → **HTTP 200** (ignores new columns) |
+| **Backup → restore** (`pg_dump -Fc` → `pg_restore` into fresh DB) | ✅ exit 0, head `b7c8d9e0f1a2`, 3 rows, 10 cols, PostGIS + RLS intact |
+
+Together with §6's result (new backend → 500 on an *un*migrated DB), this proves
+expand-and-contract safety: the migration can be applied while the **current**
+prod backend runs (it stays up), and the **new** backend works only after the
+columns exist — hence **DB-first**.
+
+> The real prod backup is operational and credential-gated (session-pooler
+> creds): `pg_dump -Fc "<prod_url>" -f backup_$(date +%F).dump` before apply;
+> restore-test it into a scratch DB with `pg_restore` before relying on it.
+
+## 8. Risk
 
 **Low (migration itself).** Additive only, no rewrite, no RLS change (RLS
 inheritance unaffected — no new table). Tested on SQLite (metadata) and intended
