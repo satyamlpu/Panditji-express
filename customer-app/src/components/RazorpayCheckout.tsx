@@ -14,14 +14,61 @@
  * closed on a completed attempt — the screen then reconciles via the backend.
  */
 import { useMemo } from "react";
-import { Modal, Pressable, View } from "react-native";
+import { Linking, Modal, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
+import type { ShouldStartLoadRequest } from "react-native-webview/lib/WebViewTypes";
 import { Icon, Txt, spacing, useColors } from "../design";
 import { RAZORPAY_BUSINESS_NAME, RAZORPAY_KEY_ID } from "../lib/env";
 import type { RazorpayOrder } from "../services";
 
 export type CheckoutOutcome = "success" | "failed" | "dismissed";
+
+/**
+ * Razorpay's officially-supported WebView UPI-intent configuration.
+ *
+ * UPI apps are the dominant Indian payment method, and inside a WebView they are
+ * launched via deep links (`upi:`, `intent:`, plus app-specific schemes such as
+ * `phonepe:`/`paytmmp:`/`gpay:`/`tez:`/`credpay:`/`bhim:`). Two pieces make this
+ * work, both required by Razorpay's own WebView docs:
+ *   1. `webview_intent: true` in the checkout options — tells checkout.js it is
+ *      running inside a WebView so it emits UPI-intent deep links instead of
+ *      assuming a full browser.
+ *   2. Intercepting those non-http(s) deep links in `onShouldStartLoadWithRequest`
+ *      and handing them to the OS via `Linking.openURL`, returning `false` so the
+ *      WebView does not try to load a scheme it cannot (which otherwise throws
+ *      `ERR_UNKNOWN_URL_SCHEME` on Android and dead-ends the payment).
+ *
+ * Security controls: `originWhitelist` is pinned to Razorpay origins only (the
+ * injected HTML's `baseUrl` is checkout.razorpay.com), and — unchanged — the
+ * client NEVER confirms payment. Truth stays server-side (signature-verified
+ * webhook); a bridge "success" only closes the sheet and triggers reconciliation.
+ */
+
+/** http/https/about load inside the WebView; everything else is an app deep link. */
+const WEB_SCHEME = /^(https?|about):/i;
+
+/** Razorpay-only origins (plus about:blank for the injected HTML base). */
+const RAZORPAY_ORIGIN_WHITELIST = [
+  "https://checkout.razorpay.com",
+  "https://api.razorpay.com",
+  "https://*.razorpay.com",
+  "about:blank",
+];
+
+/**
+ * Route a WebView navigation: let http(s)/about load in-WebView; hand any other
+ * scheme (UPI-app deep link) to the OS and block the WebView load. Guarded so a
+ * missing UPI app / failed handoff never crashes the checkout sheet.
+ */
+function handleShouldStartLoad(request: ShouldStartLoadRequest): boolean {
+  const url = request.url || "";
+  if (WEB_SCHEME.test(url)) return true;
+  Linking.openURL(url).catch(() => {
+    /* no UPI app for this scheme, or OS refused — stay on the sheet */
+  });
+  return false;
+}
 
 function buildHtml(opts: Record<string, unknown>): string {
   const optsJson = JSON.stringify(opts);
@@ -68,6 +115,10 @@ export function RazorpayCheckout({
       currency: "INR",
       name: RAZORPAY_BUSINESS_NAME,
       description,
+      // Required by Razorpay so checkout.js emits UPI-intent deep links inside a
+      // WebView (see the file-level note); the deep links are then handed off in
+      // onShouldStartLoadWithRequest below.
+      webview_intent: true,
       prefill: {
         ...(prefillName ? { name: prefillName } : {}),
         ...(prefillContact ? { contact: prefillContact } : {}),
@@ -97,7 +148,8 @@ export function RazorpayCheckout({
         </View>
         {order ? (
           <WebView
-            originWhitelist={["*"]}
+            originWhitelist={RAZORPAY_ORIGIN_WHITELIST}
+            onShouldStartLoadWithRequest={handleShouldStartLoad}
             source={{ html, baseUrl: "https://checkout.razorpay.com" }}
             onMessage={(e) => {
               try {
