@@ -13,11 +13,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.admin_util import parse_uuid
 from app.api.deps import CurrentAdmin, client_ip, require_admin
 from app.core.constants import Audit
-from app.core.errors import NotFoundError
+from app.core.errors import APIError, NotFoundError
+from app.db.base import utcnow
 from app.db.session import get_session
 from app.models.release import AppRelease
 from app.schemas.common import MessageResponse
-from app.schemas.release import AppReleaseCreate, AppReleaseOut, AppReleaseUpdate
+from app.schemas.release import (
+    AppReleaseCreate,
+    AppReleaseOut,
+    AppReleaseUpdate,
+    BuildRegister,
+)
+from app.services.app_update import compare_versions
 from app.services.audit import audit
 
 router = APIRouter(
@@ -38,17 +45,25 @@ def _out(r: AppRelease) -> AppReleaseOut:
         download_url=r.download_url,
         checksum_sha256=r.checksum_sha256,
         release_notes=r.release_notes,
+        release_notes_hi=r.release_notes_hi,
         min_supported_version=r.min_supported_version,
         is_active=r.is_active,
+        status=r.status,
+        is_mandatory=r.is_mandatory,
+        runtime_version=r.runtime_version,
+        min_android=r.min_android,
+        size_bytes=r.size_bytes,
+        play_store_url=r.play_store_url,
+        app_store_url=r.app_store_url,
+        artifact_storage_path=r.artifact_storage_path,
+        release_date=r.release_date,
         created_at=r.created_at,
     )
 
 
 async def _load(session: AsyncSession, rid: str) -> AppRelease:
     row = (
-        await session.execute(
-            select(AppRelease).where(AppRelease.id == parse_uuid(rid, "Release"))
-        )
+        await session.execute(select(AppRelease).where(AppRelease.id == parse_uuid(rid, "Release")))
     ).scalar_one_or_none()
     if row is None:
         raise NotFoundError("Release not found")
@@ -138,3 +153,208 @@ async def delete_release(
     await session.delete(row)
     await session.flush()
     return MessageResponse(message="Release deleted")
+
+
+async def _transition(
+    session: AsyncSession,
+    request: Request,
+    admin: CurrentAdmin,
+    rid: str,
+    *,
+    status: str,
+    is_active: bool,
+    action: str,
+) -> AppReleaseOut:
+    row = await _load(session, rid)
+    row.status = status
+    row.is_active = is_active
+    if status == "published" and row.release_date is None:
+        row.release_date = utcnow()
+    await session.flush()
+    await audit(
+        session,
+        action=action,
+        actor_id=admin.id,
+        actor_email=admin.email,
+        entity="app_release",
+        entity_id=str(row.id),
+        ip=client_ip(request),
+        meta={"status": status, "version": row.version, "app_type": row.app_type},
+    )
+    return _out(row)
+
+
+@router.post("/{rid}/publish", response_model=AppReleaseOut)
+async def publish_release(
+    rid: str,
+    request: Request,
+    admin: CurrentAdmin = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> AppReleaseOut:
+    """Make a release live (status=published, is_active). A release with no
+    ``download_url`` cannot be published — the site must never link a dead URL."""
+    row = await _load(session, rid)
+    if not row.download_url:
+        raise APIError(
+            "Cannot publish a release with no download_url",
+            code="no_artifact",
+            status_code=409,
+        )
+    return await _transition(
+        session,
+        request,
+        admin,
+        rid,
+        status="published",
+        is_active=True,
+        action=Audit.PUBLISH,
+    )
+
+
+@router.post("/{rid}/unpublish", response_model=AppReleaseOut)
+async def unpublish_release(
+    rid: str,
+    request: Request,
+    admin: CurrentAdmin = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> AppReleaseOut:
+    return await _transition(
+        session,
+        request,
+        admin,
+        rid,
+        status="draft",
+        is_active=False,
+        action=Audit.UNPUBLISH,
+    )
+
+
+@router.post("/{rid}/archive", response_model=AppReleaseOut)
+async def archive_release(
+    rid: str,
+    request: Request,
+    admin: CurrentAdmin = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> AppReleaseOut:
+    return await _transition(
+        session,
+        request,
+        admin,
+        rid,
+        status="archived",
+        is_active=False,
+        action=Audit.UNPUBLISH,
+    )
+
+
+@router.post("/{rid}/rollback", response_model=AppReleaseOut)
+async def rollback_release(
+    rid: str,
+    request: Request,
+    admin: CurrentAdmin = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> AppReleaseOut:
+    """Roll the public listing back to a previous compatible release.
+
+    Re-activates the target and deactivates any strictly-newer live release of
+    the same (app_type, platform, channel), so the download page + update policy
+    resolve to the target as the current build.
+    """
+    target = await _load(session, rid)
+    if not target.download_url:
+        raise APIError(
+            "Cannot roll back to a release with no download_url",
+            code="no_artifact",
+            status_code=409,
+        )
+    peers = (
+        (
+            await session.execute(
+                select(AppRelease).where(
+                    AppRelease.app_type == target.app_type,
+                    AppRelease.platform == target.platform,
+                    AppRelease.channel == target.channel,
+                    AppRelease.id != target.id,
+                    AppRelease.is_active.is_(True),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    deactivated = 0
+    for p in peers:
+        if compare_versions(p.version, target.version) > 0:
+            p.is_active = False
+            p.status = "archived"
+            deactivated += 1
+    target.is_active = True
+    target.status = "published"
+    await session.flush()
+    await audit(
+        session,
+        action=Audit.PUBLISH,
+        actor_id=admin.id,
+        actor_email=admin.email,
+        entity="app_release",
+        entity_id=str(target.id),
+        ip=client_ip(request),
+        meta={
+            "rollback_to": target.version,
+            "deactivated_newer": deactivated,
+            "app_type": target.app_type,
+            "platform": target.platform,
+        },
+    )
+    return _out(target)
+
+
+@router.post("/register-build", response_model=AppReleaseOut, status_code=201)
+async def register_build(
+    payload: BuildRegister,
+    request: Request,
+    admin: CurrentAdmin = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> AppReleaseOut:
+    """Register a verified native build as a DRAFT (used by the CI post-build hook).
+
+    Expects already-verified artifact metadata (package id/signing/versionCode are
+    checked in CI before this call). Stored as draft+inactive; a human still runs
+    the publish gate. Never auto-publishes.
+    """
+    row = AppRelease(
+        app_type=payload.app_type,
+        platform=payload.platform,
+        channel=payload.channel,
+        version=payload.version,
+        build_number=payload.build_number,
+        runtime_version=payload.runtime_version,
+        download_url=payload.download_url,
+        checksum_sha256=payload.checksum_sha256,
+        size_bytes=payload.size_bytes,
+        min_supported_version=payload.min_supported_version,
+        min_android=payload.min_android,
+        release_notes=payload.release_notes,
+        release_notes_hi=payload.release_notes_hi,
+        status="draft",
+        is_active=False,
+    )
+    session.add(row)
+    await session.flush()
+    await audit(
+        session,
+        action=Audit.CREATE,
+        actor_id=admin.id,
+        actor_email=admin.email,
+        entity="app_release",
+        entity_id=str(row.id),
+        ip=client_ip(request),
+        meta={
+            "source": "ci_build",
+            "app_type": row.app_type,
+            "platform": row.platform,
+            "version": row.version,
+            "build_number": row.build_number,
+        },
+    )
+    return _out(row)
