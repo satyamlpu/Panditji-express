@@ -5,7 +5,7 @@ _You configure credentials securely in the relevant dashboards; I never handle s
 Var names below are grounded in `backend/app/core/config.py` (existing) + what Phase-02 adds (marked **NEW**).
 
 ## 1. Razorpay (Track D — payments)
-**Dashboard:** Razorpay Dashboard → Settings → API Keys (use **Test Mode** first) → generate Key ID + Secret. Webhooks → add endpoint `https://panditji-express2.vercel.app/api/v1/mp/webhooks/razorpay` (**NEW**), select `payment.captured`, `payment.failed`, `refund.processed`; set a webhook secret.
+**Dashboard:** Razorpay Dashboard → Settings → API Keys (use **Test Mode** first) → generate Key ID + Secret. Webhooks → add endpoint `https://panditji-express2.vercel.app/api/v1/mp/webhooks/razorpay` (**NEW**), select **`payment.captured`** and **`order.paid`** (the events `handle_webhook` records/acts on — see `_PAID_EVENTS`); `payment.failed` is optional (logged-and-ignored), and refunds are admin-initiated server-side, **not** via webhook. Set a webhook secret.
 
 | Var | Where | Value |
 |---|---|---|
@@ -19,11 +19,13 @@ Var names below are grounded in `backend/app/core/config.py` (existing) + what P
 Keep **Test Mode** until you explicitly approve live activation. No real payouts.
 
 ## 2. Google Maps Platform (Track E — maps/geo/routing)
-**Dashboard:** Google Cloud Console → enable **Maps SDK for Android**, **Maps SDK for iOS**, **Places API**, **Geocoding API**, **Routes API** → create keys → **restrict** each (Android key → package `com.panditjiexpress.customer` + SHA-1; iOS key → bundle id; server key → IP/API restriction) → set **quotas/budgets**.
+**Dashboard:** Google Cloud Console → enable **Maps SDK for Android**, **Maps SDK for iOS**, **Places API**, **Geocoding API**, **Routes API** → create keys → **restrict** each (Android key → package `com.panditjiexpress.customer` + SHA-1; iOS key → bundle id; server key → **API restriction** (Geocoding + Routes only) — **not IP restriction**, because the backend calls Google from Vercel serverless functions whose egress IPs are dynamic; IP allow-listing is viable only on Vercel Enterprise static-IP egress) → set **quotas/budgets**.
+
+**EAS signing SHA-1** (for the Android key restriction, from the current release keystore — confirm against `eas credentials -p android` before registering): customer `com.panditjiexpress.customer` = `F8:4D:A1:02:27:18:16:15:BE:78:3C:83:1C:54:39:3C:29:8A:E7:8D`; partner `com.panditjiexpress.partner` = `65:FD:C5:77:1C:AB:84:42:74:5A:84:C2:BB:1E:46:16:16:4B:54:A8`.
 
 | Var | Where | Value |
 |---|---|---|
-| `GOOGLE_MAPS_SERVER_KEY` **NEW** | Vercel | server key (geocode/routes), IP-restricted |
+| `GOOGLE_MAPS_SERVER_KEY` **NEW** | Vercel | server key (geocode/routes), **API-restricted** (Geocoding+Routes); not IP-restricted on standard Vercel (dynamic egress IPs) |
 | `GEO_BACKEND` | Vercel | `postgis` (already) |
 | `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY` **NEW** | EAS/app.json | Android-restricted key |
 | `EXPO_PUBLIC_GOOGLE_MAPS_IOS_KEY` **NEW** | EAS/app.json | iOS-restricted key |
@@ -45,7 +47,7 @@ Paid service — **you** enable billing; I will not. Document monthly budget + q
 
 | Var | Where | Value |
 |---|---|---|
-| `SMS_PROVIDER` | Vercel | `msg91` (currently `none`/dev gate) |
+| `OTP_PROVIDER` | Vercel | `msg91` (the **active** selector; currently `dev`. `SMS_PROVIDER` is retained for back-compat only and does **not** switch the provider) |
 | `MSG91_AUTH_KEY` / `MSG91_SENDER_ID` / `MSG91_DLT_TEMPLATE_ID` | Vercel | from MSG91 |
 
 At launch: set these, **unset `PRELAUNCH_DEV_OTP`** (fail-closed), verify real SMS, revoke test sessions.
@@ -58,6 +60,8 @@ At launch: set these, **unset `PRELAUNCH_DEV_OTP`** (fail-closed), verify real S
 | `SCHEDULER_SECRET` | Vercel | enables durable offer-expiry cron (503 until set) |
 
 Supabase Realtime reuses the existing project (no new infra); respect plan channel limits.
+
+**RLS / Data-API compatibility (important):** production revokes the Supabase Data-API and enables RLS with **no anon/authenticated policies**, so Realtime **Postgres Changes** would deliver nothing to app clients (row delivery is authorized through RLS for the subscriber's role). Use Realtime **Broadcast** instead: the backend (service role) publishes via `realtime.broadcast_changes()`, and clients subscribe to topics gated by an RLS policy on `realtime.messages`. This keeps the table lockdown intact. The apps currently use **polling** (no `@supabase` client dependency yet), so Realtime is optional — and when wired, it must be Broadcast, not Postgres-Changes.
 
 ## 6. Already-live / optional
 | Var | Status |
@@ -75,7 +79,7 @@ Each integration is independent and off by default; enable one at a time and ver
 3. **Google Maps**: set `GOOGLE_MAPS_SERVER_KEY` (Vercel) and `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY`/`_IOS_KEY` (EAS). `GEO_BACKEND` stays `postgis`.
 4. **Push**: upload FCM creds to EAS + add `google-services.json`, then `PUSH_PROVIDER=expo` (+ `EXPO_ACCESS_TOKEN` if server-side).
 5. **Realtime/scheduler**: `EXPO_PUBLIC_SUPABASE_URL` + `EXPO_PUBLIC_SUPABASE_ANON_KEY` (EAS) and `SCHEDULER_SECRET` (Vercel).
-6. **MSG91 (launch only)**: set `MSG91_*` + `SMS_PROVIDER=msg91`, then **unset `PRELAUNCH_DEV_OTP`** last.
+6. **MSG91 (launch only)**: set `MSG91_*` + `OTP_PROVIDER=msg91` (the active selector — **not** `SMS_PROVIDER`, which is legacy), then **unset `PRELAUNCH_DEV_OTP`** last.
 Redeploy the backend after each Vercel change; mobile keys take effect on the next EAS build.
 
 ## 8. Integration verification steps
@@ -97,6 +101,9 @@ Each step must pass on a **physical device** before that integration counts as l
 | Sentry / Upstash | free tiers for launch | optional |
 
 Figures depend on volume + chosen plans. **Nothing paid is activated without your approval**, and Google Maps keys must carry quotas/budgets before enabling.
+
+## 10. Native build targets
+Android **minSdk 24 (Android 7.0)**, targetSdk 36, compileSdk 37 — confirmed via `aapt2 dump badging` on the shipped APK; no `minSdkVersion` override in `app.json`/`app.config.js` (Expo SDK 58 default). Consolidated builds use the EAS **`preview`** profile (installable `apk`), Android **`versionCode 2`**, ids `com.panditjiexpress.customer` / `com.panditjiexpress.partner`, signing keystore unchanged.
 
 ## Security rules
 Secrets only in Vercel/EAS, never source/logs/docs/chat. Only `EXPO_PUBLIC_*` client-safe values go in the app, and never a Razorpay/Maps **secret** — only restricted public keys. Each integration is flag-gated so a missing key disables just that feature.
