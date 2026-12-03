@@ -57,6 +57,17 @@ export function SiteFooter({ settings }: { settings: SiteSettings }) {
               {contact.hours && <p className="text-muted">{contact.hours}</p>}
             </div>
           )}
+          <div className="mt-5">
+            <h3 className="font-display text-sm font-semibold text-forest">Get the app</h3>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              <Link href="/download/customer" className="text-muted hover:text-forest">
+                Customer app
+              </Link>
+              <Link href="/download/partner" className="text-muted hover:text-forest">
+                Partner app
+              </Link>
+            </div>
+          </div>
         </div>
 
         {columns.map((col) => (

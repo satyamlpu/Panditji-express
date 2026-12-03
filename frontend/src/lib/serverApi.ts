@@ -139,7 +139,13 @@ export interface AppReleasePublic {
   download_url: string | null;
   checksum_sha256: string | null;
   release_notes: string | null;
+  release_notes_hi?: string | null;
   min_supported_version: string | null;
+  min_android?: string | null;
+  size_bytes?: number | null;
+  play_store_url?: string | null;
+  app_store_url?: string | null;
+  release_date?: string | null;
 }
 
 export async function fetchAppReleases(): Promise<AppReleasePublic[]> {
