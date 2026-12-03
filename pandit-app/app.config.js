@@ -50,9 +50,14 @@ module.exports = ({ config }) => {
   const next = { ...config, plugins };
 
   // Firebase (FCM) prep: reference google-services.json only when present.
-  const googleServices = path.join(__dirname, "google-services.json");
+  // Honor the EAS file-type env var (GOOGLE_SERVICES_JSON) first — that is how
+  // the file is supplied securely during EAS Cloud Build (it materializes to a
+  // temp path outside the project) — then fall back to a local file. Absent ⇒
+  // no-op, so a build without FCM credentials is unaffected.
+  const googleServices =
+    process.env.GOOGLE_SERVICES_JSON || path.join(__dirname, "google-services.json");
   if (fs.existsSync(googleServices)) {
-    next.android = { ...(next.android ?? {}), googleServicesFile: "./google-services.json" };
+    next.android = { ...(next.android ?? {}), googleServicesFile: googleServices };
   }
 
   return next;

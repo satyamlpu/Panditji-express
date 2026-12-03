@@ -26,7 +26,7 @@ Keep **Test Mode** until you explicitly approve live activation. No real payouts
 | Var | Where | Value |
 |---|---|---|
 | `GOOGLE_MAPS_SERVER_KEY` **NEW** | Vercel | server key (geocode/routes), **API-restricted** (Geocoding+Routes); not IP-restricted on standard Vercel (dynamic egress IPs) |
-| `GEO_BACKEND` | Vercel | `postgis` (already) |
+| `GEO_BACKEND` | Vercel | default `haversine` (code default; **not** in `.env.production`). Set to `postgis` only after confirming the extension/`base_geog`/trigger are provisioned — **confirm the live value** via `GET /api/v1/mp/admin/system/health` (`config.geo_backend`) or the Vercel dashboard; do not assume it is already `postgis`. See the activation runbook §6. |
 | `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY` **NEW** | EAS/app.json | Android-restricted key |
 | `EXPO_PUBLIC_GOOGLE_MAPS_IOS_KEY` **NEW** | EAS/app.json | iOS-restricted key |
 
@@ -76,7 +76,7 @@ Supabase Realtime reuses the existing project (no new infra); respect plan chann
 Each integration is independent and off by default; enable one at a time and verify before the next. Recommended order:
 1. **Apply migration `e9f2a1b3c4d7`** first (after the safety report is approved) so the integration tables exist. (Code already tolerates their absence while flags are off, so this can also be done anytime — but do it before enabling payments/push, which write to them.)
 2. **Razorpay (test)**: set `RAZORPAY_KEY_ID` + `RAZORPAY_KEY_SECRET` + `RAZORPAY_WEBHOOK_SECRET`, then `PAYMENT_PROVIDER=razorpay`. (Set the keys before flipping the provider so there's no window where the provider is on but keys are missing.) `EXPO_PUBLIC_RAZORPAY_KEY_ID` in EAS for the apps.
-3. **Google Maps**: set `GOOGLE_MAPS_SERVER_KEY` (Vercel) and `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY`/`_IOS_KEY` (EAS). `GEO_BACKEND` stays `postgis`.
+3. **Google Maps**: set `GOOGLE_MAPS_SERVER_KEY` (Vercel) and `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY`/`_IOS_KEY` (EAS). Leave `GEO_BACKEND` at its default `haversine` unless you have confirmed PostGIS is provisioned and deliberately set `postgis` (runbook §6).
 4. **Push**: upload FCM creds to EAS + add `google-services.json`, then `PUSH_PROVIDER=expo` (+ `EXPO_ACCESS_TOKEN` if server-side).
 5. **Realtime/scheduler**: `EXPO_PUBLIC_SUPABASE_URL` + `EXPO_PUBLIC_SUPABASE_ANON_KEY` (EAS) and `SCHEDULER_SECRET` (Vercel).
 6. **MSG91 (launch only)**: set `MSG91_*` + `OTP_PROVIDER=msg91` (the active selector — **not** `SMS_PROVIDER`, which is legacy), then **unset `PRELAUNCH_DEV_OTP`** last.
