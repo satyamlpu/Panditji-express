@@ -4,6 +4,7 @@ import { ScrollView, View } from "react-native";
 import { ApiError } from "../../lib/api";
 import { razorpayEnabled } from "../../lib/env";
 import { usePolling } from "../../hooks";
+import { ProtectedActivity, useActivityLock } from "../../lib/updates";
 import { BookingTimeline, TrackingMap, RazorpayCheckout, type CheckoutOutcome } from "../../components";
 import { bookingsService, paymentsService, type RazorpayOrder } from "../../services";
 import type { BookingDetail as Booking, BookingEvent, Tracking } from "../../types";
@@ -46,6 +47,11 @@ export default function BookingDetail() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
+
+  // Live location tracking and an ongoing puja are protected activities: suppress
+  // update prompts/reloads while either is active (payment is locked in RazorpayCheckout).
+  useActivityLock(ProtectedActivity.Tracking, track != null);
+  useActivityLock(ProtectedActivity.Puja, b?.status === "in_progress");
 
   const refresh = useCallback(async () => {
     try {

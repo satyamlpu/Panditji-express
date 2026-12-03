@@ -6,6 +6,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider } from "../lib/auth";
 import { I18nProvider } from "../lib/i18n";
 import { OfflineBanner } from "../components/OfflineBanner";
+import { UpdateGate } from "../components/updates/UpdateGate";
+import { ActivityLockProvider, AppUpdatesProvider, RemoteConfigProvider } from "../lib/updates";
 import { initNotifications } from "../lib/notifications";
 import { initPushDeepLinks } from "../lib/push";
 import { initSoundPref } from "../lib/soundPrefs";
@@ -42,6 +44,7 @@ function ThemedStack() {
         <Stack.Screen name="verification" options={{ title: "Verification & KYC" }} />
       </Stack>
       <OfflineBanner />
+      <UpdateGate />
     </>
   );
 }
@@ -63,9 +66,15 @@ function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <I18nProvider>
-          <AuthProvider>
-            <ThemedStack />
-          </AuthProvider>
+          <ActivityLockProvider>
+            <RemoteConfigProvider>
+              <AppUpdatesProvider>
+                <AuthProvider>
+                  <ThemedStack />
+                </AuthProvider>
+              </AppUpdatesProvider>
+            </RemoteConfigProvider>
+          </ActivityLockProvider>
         </I18nProvider>
       </ThemeProvider>
     </SafeAreaProvider>

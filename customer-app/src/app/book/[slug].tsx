@@ -6,6 +6,7 @@ import { ApiError } from "../../lib/api";
 import { SAMAGRI, pujaImage } from "../../lib/catalog";
 import { FALLBACK_COORD, getCurrentCoord, type Coord } from "../../lib/location";
 import { useResource } from "../../hooks";
+import { ProtectedActivity, useActivityLock } from "../../lib/updates";
 import { PriceBreakdown, AddressPicker, LocationMapPicker } from "../../components";
 import { addressesService, bookingsService, discoveryService, geoService } from "../../services";
 import type { Address, NearbyPandit, Service } from "../../types";
@@ -51,6 +52,8 @@ const SLOTS = [
 export default function BookScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const colors = useColors();
+  // Booking creation is a protected activity — defer any update prompt/reload.
+  useActivityLock(ProtectedActivity.Booking, true);
 
   // The service being booked — errors surface a retry instead of spinning forever.
   const {

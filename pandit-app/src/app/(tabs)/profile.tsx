@@ -4,6 +4,7 @@ import { ScrollView, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../../lib/auth";
 import { useI18n } from "../../lib/i18n";
+import { CheckForUpdatesCard } from "../../components/updates/CheckForUpdates";
 import { isOfferSoundEnabled, setOfferSoundEnabled, subscribeOfferSound } from "../../lib/soundPrefs";
 import { useResource } from "../../hooks";
 import { partnerService } from "../../services";
@@ -193,6 +194,9 @@ export default function Profile() {
             <LinkRow icon="forward" label="Continue onboarding" onPress={() => router.push("/onboard")} />
           ) : null}
         </Card>
+
+        {/* About & app updates */}
+        <CheckForUpdatesCard />
 
         <Button
           label="Sign out"

@@ -52,6 +52,32 @@ const en: Dict = {
   notifications: "Notifications",
   incomingSound: "Incoming booking sound",
   incomingSoundHint: "Play the alert chime when a new request arrives",
+  // app updates
+  about: "About",
+  appVersion: "Version",
+  checkForUpdates: "Check for updates",
+  checkingForUpdates: "Checking…",
+  upToDate: "You're on the latest version",
+  updateAvailable: "Update available",
+  updateOptionalBody: "A new version of Pandit Ji Partner is available with improvements and fixes.",
+  updateNow: "Update now",
+  updateLater: "Later",
+  whatsNew: "What's new",
+  updateMandatoryTitle: "Update required",
+  updateMandatoryBody:
+    "Please update to the latest version to keep using Pandit Ji Partner.",
+  updateDownload: "Download update",
+  maintenanceTitle: "Under maintenance",
+  maintenanceBody:
+    "Pandit Ji Partner is undergoing scheduled maintenance. Please check back shortly.",
+  updateReadyTitle: "Update ready",
+  updateReadyBody: "Restart to apply the latest update.",
+  restart: "Restart",
+  updateFailed: "Couldn't update",
+  updateFailedBody:
+    "We couldn't download the latest update. You can keep using the app and try again.",
+  updateOfflineNote: "You're offline. We'll check for updates when you're back online.",
+  dismiss: "Dismiss",
 };
 
 const hi: Dict = {
@@ -94,6 +120,32 @@ const hi: Dict = {
   notifications: "सूचनाएँ",
   incomingSound: "नई बुकिंग ध्वनि",
   incomingSoundHint: "नया अनुरोध आने पर अलर्ट ध्वनि बजाएँ",
+  // app updates
+  about: "ऐप के बारे में",
+  appVersion: "संस्करण",
+  checkForUpdates: "अपडेट जांचें",
+  checkingForUpdates: "जाँच हो रही है…",
+  upToDate: "आप नवीनतम संस्करण पर हैं",
+  updateAvailable: "अपडेट उपलब्ध है",
+  updateOptionalBody: "पंडित जी पार्टनर का नया संस्करण उपलब्ध है, जिसमें सुधार और बदलाव हैं।",
+  updateNow: "अभी अपडेट करें",
+  updateLater: "बाद में",
+  whatsNew: "नया क्या है",
+  updateMandatoryTitle: "अपडेट ज़रूरी है",
+  updateMandatoryBody:
+    "पंडित जी पार्टनर का उपयोग जारी रखने के लिए कृपया नवीनतम संस्करण पर अपडेट करें।",
+  updateDownload: "अपडेट डाउनलोड करें",
+  maintenanceTitle: "रखरखाव जारी है",
+  maintenanceBody:
+    "पंडित जी पार्टनर में नियोजित रखरखाव चल रहा है। कृपया थोड़ी देर बाद फिर आएँ।",
+  updateReadyTitle: "अपडेट तैयार है",
+  updateReadyBody: "नवीनतम अपडेट लागू करने के लिए पुनः आरंभ करें।",
+  restart: "पुनः आरंभ करें",
+  updateFailed: "अपडेट नहीं हो सका",
+  updateFailedBody:
+    "हम नवीनतम अपडेट डाउनलोड नहीं कर सके। आप ऐप का उपयोग जारी रख सकते हैं और फिर कोशिश कर सकते हैं।",
+  updateOfflineNote: "आप ऑफ़लाइन हैं। ऑनलाइन होने पर हम अपडेट जाँचेंगे।",
+  dismiss: "खारिज करें",
 };
 
 const DICTS: Record<Locale, Dict> = { en, hi };

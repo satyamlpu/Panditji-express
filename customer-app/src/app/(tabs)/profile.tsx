@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../../lib/api";
+import { CheckForUpdatesCard } from "../../components/updates/CheckForUpdates";
 import { useAuth } from "../../lib/auth";
 import { useI18n, type Locale } from "../../lib/i18n";
 import { useResource } from "../../hooks";
@@ -156,6 +157,9 @@ export default function Profile() {
           <LinkRow icon="support" label={t("helpSupport")} onPress={() => router.push("/support")} />
           <LinkRow icon="alerts" label={t("notifications")} onPress={() => router.push("/(tabs)/notifications")} />
         </Card>
+
+        {/* About & app updates */}
+        <CheckForUpdatesCard />
 
         <Button
           label={t("signOut")}

@@ -5,6 +5,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { ProtectedActivity, useActivityLock } from "../lib/updates";
 import { authService } from "../services";
 import {
   BrandBadge,
@@ -22,6 +23,8 @@ import {
 export default function Login() {
   const { signIn } = useAuth();
   const colors = useColors();
+  // Auth is a protected activity — don't interrupt sign-in with an update prompt.
+  useActivityLock(ProtectedActivity.Auth, true);
   const [step, setStep] = useState<"phone" | "otp">("phone");
   const [phone, setPhone] = useState("+91");
   const [name, setName] = useState("");

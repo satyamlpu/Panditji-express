@@ -71,6 +71,44 @@ production-ready until the on-device items pass.
 - [ ] Android + iOS where supported.
 - [ ] Existing booking, payment, location, notification, auth flows unaffected.
 
+## 7. Client implementation status (2026-12-03)
+
+The in-app OTA + native-update client now ships in **both** apps
+(`customer-app/`, `pandit-app/`): `expo-updates` (`~58.0.23`) is installed and
+configured (explicit `runtimeVersion` `1.0.0`, `updates.url` per EAS projectId,
+`checkAutomatically: ON_LOAD`, `fallbackToCacheTimeout: 0`); a shared
+`src/lib/updates/` layer (activity lock, remote-config/flag client with ETag +
+last-known-good cache, and the `useAppUpdates` orchestrator) drives a
+design-system UI (`src/components/updates/`): maintenance screen, mandatory
+blocking screen → `/download/{customer,partner}`, dismissible optional modal,
+OTA "restart to apply" bar, update-failed/retry bar, and Settings → About →
+**Check for updates**. Update prompts/reloads are suppressed during protected
+activities (payment, booking, offer, navigation, puja, live tracking, auth).
+
+What this makes exercisable, and what is still gated:
+
+- **§4 Native update policy** — now fully exercisable on an installed build by
+  driving the policy from the CRM (optional/mandatory/maintenance), including
+  the protected-activity suppression and the Check-for-Updates entry. The
+  mandatory screen routes to the website `/download/{app}` (or the policy's
+  explicit `download_url`/`store_url`).
+- **§5 Remote config & flags** — now exercisable: foreground refresh, ETag 304
+  reuse, offline last-known-good, safe defaults, and per-context flag changes.
+  (Flags are visibility-only; they never gate a server-authorized action.)
+- **§3 OTA** — the client checks/downloads/applies at a safe boundary and keeps
+  the last good bundle on failure, but end-to-end OTA delivery still needs the
+  **owner-run EAS steps** (not done here, credential-gated): channel config in
+  `eas.json`, an installed build from `eas build`, `eas update` to the channel,
+  and EAS Update **code signing** (OTA-UPDATE-GUIDE §5). Runtime-version
+  rejection (§3, incompatible runtime) is enforced by `expo-updates` once those
+  are in place.
+- On **web** and in **Expo Go / dev**, OTA is inert by design (`Updates.isEnabled`
+  false); the policy/config/flag paths still run against the backend.
+
+Verified in this slice: both apps `tsc --noEmit` + `expo lint` clean, and
+`expo export` (Android) bundles successfully. On-device items below remain to be
+run on actual installed native builds.
+
 ## Exit criteria
 
 All §2–§6 boxes pass on physical devices before the update system is declared
