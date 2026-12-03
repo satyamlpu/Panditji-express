@@ -1,0 +1,153 @@
+name: Mobile Release (OTA / Native)
+
+# Controlled, MANUAL release pipeline for the Customer & Partner apps.
+# Never triggers on push — a commit is never auto-published to production.
+#   kind=ota    → eas update to a channel (class-C JS/asset change)
+#   kind=native → eas build → verify → register as a DRAFT in the backend
+#                 (a human still runs the publish gate in the CRM)
+#
+# Approval gate: the `production` job uses the `production-release` Environment,
+# which should require reviewers in repo settings. Concurrency prevents two
+# releases of the same app racing.
+#
+# Required secrets/vars (configured in repo settings, never in the app or repo):
+#   secrets.EXPO_TOKEN            - Expo access token (OTA + build)
+#   secrets.BACKEND_ADMIN_TOKEN   - admin JWT for register-build (native only)
+#   vars.BACKEND_URL              - e.g. https://panditji-express2.vercel.app
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Which app"
+        required: true
+        type: choice
+        options: [customer, partner]
+      kind:
+        description: "Release kind"
+        required: true
+        type: choice
+        options: [ota, native]
+      channel:
+        description: "OTA channel (kind=ota)"
+        required: false
+        default: preview
+        type: choice
+        options: [preview, production]
+      profile:
+        description: "Build profile (kind=native)"
+        required: false
+        default: preview
+        type: choice
+        options: [preview, production]
+      message:
+        description: "Release message / notes"
+        required: false
+        default: ""
+
+concurrency:
+  group: mobile-release-${{ inputs.app }}
+  cancel-in-progress: false
+
+jobs:
+  # 1) Gate: the app must pass typecheck + the backend must be green before we
+  #    publish anything. (Full lint/test runs in ci.yml on the PR that merged.)
+  verify:
+    name: Verify (${{ inputs.app }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Typecheck app
+        working-directory: ${{ inputs.app }}-app
+        run: |
+          npm ci
+          npx tsc --noEmit
+
+  # 2a) OTA publish (class C) — approval-gated for the production channel.
+  ota:
+    name: OTA update (${{ inputs.app }} → ${{ inputs.channel }})
+    needs: verify
+    if: ${{ inputs.kind == 'ota' }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.channel == 'production' && 'production-release' || 'preview' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install EAS CLI
+        run: npm i -g eas-cli
+      - name: Publish OTA update
+        working-directory: ${{ inputs.app }}-app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          test -n "$EXPO_TOKEN" || { echo "EXPO_TOKEN not set"; exit 1; }
+          npm ci
+          eas update --channel "${{ inputs.channel }}" \
+            --message "${{ inputs.message || format('release {0}', github.run_id) }}" \
+            --non-interactive
+
+  # 2b) Native build (class D) — build, then register as a DRAFT only.
+  #     Publishing to the public /download listing stays a manual CRM action.
+  native:
+    name: Native build (${{ inputs.app }} → ${{ inputs.profile }})
+    needs: verify
+    if: ${{ inputs.kind == 'native' }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.profile == 'production' && 'production-release' || 'preview' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install EAS CLI
+        run: npm i -g eas-cli
+      - name: EAS build (wait for artifact)
+        id: build
+        working-directory: ${{ inputs.app }}-app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          test -n "$EXPO_TOKEN" || { echo "EXPO_TOKEN not set"; exit 1; }
+          npm ci
+          # Build, wait, and capture the artifact URL as JSON.
+          eas build -p android --profile "${{ inputs.profile }}" \
+            --non-interactive --wait --json > build.json
+          echo "url=$(jq -r '.[0].artifacts.buildUrl // .[0].artifacts.applicationArchiveUrl' build.json)" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -r '.[0].appVersion' build.json)" >> "$GITHUB_OUTPUT"
+          echo "build_number=$(jq -r '.[0].appBuildVersion' build.json)" >> "$GITHUB_OUTPUT"
+      - name: Verify artifact + checksum
+        id: verify
+        working-directory: ${{ inputs.app }}-app
+        run: |
+          URL="${{ steps.build.outputs.url }}"
+          test -n "$URL" || { echo "No artifact URL — build not published"; exit 1; }
+          curl -fsSL "$URL" -o app.apk
+          echo "sha256=$(sha256sum app.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -c%s app.apk)" >> "$GITHUB_OUTPUT"
+      - name: Register DRAFT release in backend
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+          ADMIN_TOKEN: ${{ secrets.BACKEND_ADMIN_TOKEN }}
+        run: |
+          test -n "$BACKEND_URL" && test -n "$ADMIN_TOKEN" || { echo "BACKEND_URL / BACKEND_ADMIN_TOKEN not set"; exit 1; }
+          curl -fsS -X POST "$BACKEND_URL/api/v1/admin/app-releases/register-build" \
+            -H "Authorization: Bearer $ADMIN_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data @- <<JSON
+          {
+            "app_type": "${{ inputs.app }}",
+            "platform": "android",
+            "channel": "${{ inputs.profile == 'production' && 'production' || 'beta' }}",
+            "version": "${{ steps.build.outputs.version }}",
+            "build_number": ${{ steps.build.outputs.build_number }},
+            "download_url": "${{ steps.build.outputs.url }}",
+            "checksum_sha256": "${{ steps.verify.outputs.sha256 }}",
+            "size_bytes": ${{ steps.verify.outputs.size }}
+          }
+          JSON
+          echo "Registered as DRAFT — publish from the CRM after smoke tests."

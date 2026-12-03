@@ -1,0 +1,73 @@
+# Migration Safety Report — `b7c8d9e0f1a2` (app_release update-policy columns)
+
+Presented per the execution rule *"do not apply new production database
+migrations without presenting a safety report."* **Not to be applied to
+production until explicitly approved.**
+
+## 1. What it does
+
+Adds **10 additive, nullable (or server-defaulted) columns** to the existing
+`app_release` table, plus one index. No table is created or dropped; no existing
+column is altered or removed; no data is migrated.
+
+| Column | Type | Null/Default |
+|---|---|---|
+| `status` | varchar | NOT NULL, server_default `'draft'` |
+| `is_mandatory` | boolean | NOT NULL, server_default `false` |
+| `release_notes_hi` | text | NULL |
+| `runtime_version` | varchar | NULL |
+| `min_android` | varchar | NULL |
+| `size_bytes` | bigint | NULL |
+| `play_store_url` | varchar | NULL |
+| `app_store_url` | varchar | NULL |
+| `artifact_storage_path` | varchar | NULL |
+| `release_date` | timestamptz | NULL |
+
+Plus index `ix_app_release_status`.
+
+## 2. Chain (single head)
+
+- `revision = b7c8d9e0f1a2`, `down_revision = e9f2a1b3c4d7` (the current **prod**
+  head). After this migration `alembic heads` reports exactly one head
+  (`b7c8d9e0f1a2`), so CI's single-head validation passes and the standard apply
+  works:
+  ```bash
+  alembic upgrade head        # or: alembic upgrade b7c8d9e0f1a2
+  ```
+  (Earlier service-areas / security / CRM branches were already unified by the
+  existing merge migration `de1035e6959b`; this adds one linear revision on top.)
+
+## 3. Drift-safety
+
+`upgrade()` inspects existing columns and adds **only those absent**; the index
+is created only if missing. Re-running against a partially-migrated or drifted
+DB is a no-op. `downgrade()` drops the index + columns if present.
+
+## 4. Preflight (read-only, run on prod before apply)
+
+```sql
+SELECT version_num FROM alembic_version;                 -- expect e9f2a1b3c4d7
+SELECT column_name FROM information_schema.columns
+ WHERE table_name='app_release' ORDER BY column_name;    -- confirm the 10 are absent
+SELECT count(*) FROM app_release;                        -- note row count (unchanged after)
+```
+
+## 5. Backup / apply / verify / rollback
+
+- **Backup**: `pg_dump` the `public` schema to secure off-repo storage
+  (same procedure used for `e9f2a1b3c4d7`).
+- **Apply**: via the :5432 **session pooler** (DDL), `lock_timeout=4s`,
+  `statement_timeout=180s`; transactional (`add_column` is fast, no table rewrite
+  for nullable/defaulted adds on PG).
+- **Verify**: the 10 columns exist; `alembic_version = b7c8d9e0f1a2`; existing
+  rows unchanged (`status` backfilled to `'draft'`, `is_mandatory` to `false`);
+  `GET /api/v1/public/app-releases` still 200.
+- **Rollback**: `alembic downgrade e9f2a1b3c4d7` (drops the additive columns +
+  index). Backward-compatible: old backend code ignores the new columns.
+
+## 6. Risk
+
+**Low.** Additive only, no rewrite, no RLS change (RLS inheritance unaffected —
+no new table). Existing `/download` + CRM keep working on `is_active`. Tested on
+SQLite (metadata) and intended for PG apply; the full backend suite passes with
+the new columns (234 passed / 6 skipped).
