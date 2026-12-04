@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.routers import (
+    admin_app_config,
     admin_banners,
     admin_categories,
     admin_enquiries,
@@ -107,6 +108,7 @@ app.include_router(admin_media.router)
 app.include_router(admin_system.router)
 app.include_router(admin_enquiries.router)
 app.include_router(admin_releases.router)
+app.include_router(admin_app_config.router)
 app.include_router(admin_staff.router)
 app.include_router(public.router)
 

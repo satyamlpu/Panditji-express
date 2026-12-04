@@ -36,6 +36,7 @@ from app.repositories.content import (
 )
 from app.repositories.location import LocationRepository
 from app.repositories.service import ServiceRepository
+from app.schemas.app_config import AppConfig
 from app.schemas.common import MessageResponse
 from app.schemas.enquiry import EnquiryCreate
 from app.schemas.public import (
@@ -54,8 +55,9 @@ from app.schemas.public import (
     SitemapEntry,
     TestimonialPublic,
 )
-from app.schemas.release import AppReleasePublic
+from app.schemas.release import AppReleasePublic, UpdatePolicy
 from app.schemas.service import ServicePublicListItem
+from app.services import app_update
 from app.services.money import paise_to_rupees, price_display
 
 router = APIRouter(prefix="/api/v1/public", tags=["public"])
@@ -73,12 +75,16 @@ async def public_app_releases(
     the build is not yet available and the page shows a 'coming soon' state.
     """
     rows = (
-        await session.execute(
-            select(AppRelease)
-            .where(AppRelease.is_active.is_(True))
-            .order_by(AppRelease.app_type, AppRelease.platform, AppRelease.channel)
+        (
+            await session.execute(
+                select(AppRelease)
+                .where(AppRelease.is_active.is_(True))
+                .order_by(AppRelease.app_type, AppRelease.platform, AppRelease.channel)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return [
         AppReleasePublic(
             app_type=r.app_type,
@@ -89,16 +95,105 @@ async def public_app_releases(
             download_url=r.download_url,
             checksum_sha256=r.checksum_sha256,
             release_notes=r.release_notes,
+            release_notes_hi=r.release_notes_hi,
             min_supported_version=r.min_supported_version,
+            min_android=r.min_android,
+            size_bytes=r.size_bytes,
+            play_store_url=r.play_store_url,
+            app_store_url=r.app_store_url,
+            release_date=r.release_date,
         )
         for r in rows
     ]
 
 
+@router.get("/app-update-policy", response_model=UpdatePolicy)
+async def public_app_update_policy(
+    app_type: str = Query(..., pattern="^(customer|partner)$"),
+    platform: str = Query(..., pattern="^(android|ios)$"),
+    version: str | None = Query(default=None, max_length=40),
+    build: int | None = Query(default=None, ge=0),
+    session: AsyncSession = Depends(get_session),
+) -> UpdatePolicy:
+    """Tells a running app whether it must/should update, or is in maintenance.
+
+    Governs NATIVE binary updates + maintenance only; OTA (JS) delivery is
+    handled by expo-updates against the release channel, not this endpoint.
+    """
+    rows = (
+        (
+            await session.execute(
+                select(AppRelease).where(
+                    AppRelease.is_active.is_(True),
+                    AppRelease.app_type == app_type,
+                    AppRelease.platform == platform,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    maintenance = await app_update.load_maintenance(session, app_type)
+    return app_update.evaluate_update_policy(
+        list(rows),
+        app_type=app_type,
+        platform=platform,
+        current_version=version,
+        current_build=build,
+        maintenance=maintenance,
+    )
+
+
+@router.get("/app-config", response_model=AppConfig)
+async def public_app_config(
+    request: Request,
+    response: Response,
+    app_type: str = Query(..., pattern="^(customer|partner)$"),
+    session: AsyncSession = Depends(get_session),
+) -> AppConfig | Response:
+    """Remote config for the app (banners, support, announcements, visibility).
+
+    Conditional via ETag: an unchanged config returns 304 so the app refreshes
+    cheaply on foreground without re-downloading the body.
+    """
+    config = await app_update.load_app_config(session, app_type)
+    payload = config.model_dump()
+    etag = app_update.etag_for(payload)
+    response.headers["ETag"] = etag
+    response.headers["Cache-Control"] = "public, max-age=60"
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag})
+    return config
+
+
+@router.get("/feature-flags")
+async def public_feature_flags(
+    request: Request,
+    response: Response,
+    app_type: str = Query(..., pattern="^(customer|partner)$"),
+    platform: str = Query(..., pattern="^(android|ios)$"),
+    version: str | None = Query(default=None, max_length=40),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Resolved feature flags for this client context (visibility only).
+
+    Flags never grant authorization — the backend still enforces every
+    security-sensitive action on its own endpoint.
+    """
+    flags = await app_update.load_flags(session)
+    resolved = app_update.evaluate_flags(
+        flags, app_type=app_type, platform=platform, version=version
+    )
+    etag = app_update.etag_for(resolved)
+    response.headers["ETag"] = etag
+    response.headers["Cache-Control"] = "public, max-age=60"
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag})
+    return {"flags": resolved}
+
+
 @router.get("/media/{media_id}")
-async def public_media(
-    media_id: str, session: AsyncSession = Depends(get_session)
-) -> Response:
+async def public_media(media_id: str, session: AsyncSession = Depends(get_session)) -> Response:
     """Serve a Media Library image's bytes through the backend.
 
     Stable, cache-friendly proxy for website images: works on ephemeral/
@@ -238,9 +333,7 @@ async def public_categories(
 ) -> list[CategoryPublic]:
     categories_repo = CategoryRepository(session)
     cats = await categories_repo.list_published_ordered()
-    counts = await categories_repo.service_counts(
-        [c.id for c in cats], published_only=True
-    )
+    counts = await categories_repo.service_counts([c.id for c in cats], published_only=True)
     return [
         CategoryPublic(
             slug=c.slug,
@@ -418,9 +511,7 @@ async def public_faqs(session: AsyncSession = Depends(get_session)) -> list[FaqG
 
 
 @router.get("/pages/{slug}", response_model=PagePublic)
-async def public_page(
-    slug: str, session: AsyncSession = Depends(get_session)
-) -> PagePublic:
+async def public_page(slug: str, session: AsyncSession = Depends(get_session)) -> PagePublic:
     page = await PageRepository(session).get_published_by_slug(slug)
     if page is None:
         raise NotFoundError("Page not found")

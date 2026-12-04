@@ -155,6 +155,16 @@ export default function BecomeAPanditPage() {
               Apply to join
             </h2>
             <PartnerLeadForm />
+            <p className="mt-4 text-sm text-muted">
+              Already approved?{" "}
+              <a
+                href="/download/partner"
+                className="text-forest underline underline-offset-2"
+              >
+                Download the Panditji Partner app
+              </a>
+              .
+            </p>
           </div>
         </div>
       </div>

@@ -73,6 +73,12 @@ export function SiteHeader({
             Become a Pandit
           </Link>
           <Link
+            href="/download"
+            className="text-sm font-semibold text-ink/80 transition-colors hover:text-brand"
+          >
+            Get the app
+          </Link>
+          <Link
             href="/admin/login"
             className="text-sm font-semibold text-ink/80 transition-colors hover:text-brand"
           >
@@ -116,6 +122,13 @@ export function SiteHeader({
               onClick={() => setOpen(false)}
             >
               Become a Pandit
+            </Link>
+            <Link
+              href="/download"
+              className="rounded-lg px-3 py-3 text-sm font-medium text-ink hover:bg-surface-2"
+              onClick={() => setOpen(false)}
+            >
+              Get the app
             </Link>
             <Link
               href="/admin/login"
