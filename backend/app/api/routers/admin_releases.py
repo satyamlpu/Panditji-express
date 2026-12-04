@@ -155,6 +155,23 @@ async def delete_release(
     return MessageResponse(message="Release deleted")
 
 
+def _require_trusted_url(row: AppRelease) -> None:
+    """A release may only go live with a present, HTTPS download URL — the site
+    and the update policy must never hand out a dead or insecure link."""
+    if not row.download_url:
+        raise APIError(
+            "Cannot publish a release with no download_url",
+            code="no_artifact",
+            status_code=409,
+        )
+    if not row.download_url.lower().startswith("https://"):
+        raise APIError(
+            "download_url must be an HTTPS URL",
+            code="insecure_url",
+            status_code=409,
+        )
+
+
 async def _transition(
     session: AsyncSession,
     request: Request,
@@ -194,12 +211,7 @@ async def publish_release(
     """Make a release live (status=published, is_active). A release with no
     ``download_url`` cannot be published — the site must never link a dead URL."""
     row = await _load(session, rid)
-    if not row.download_url:
-        raise APIError(
-            "Cannot publish a release with no download_url",
-            code="no_artifact",
-            status_code=409,
-        )
+    _require_trusted_url(row)
     return await _transition(
         session,
         request,
@@ -261,12 +273,7 @@ async def rollback_release(
     resolve to the target as the current build.
     """
     target = await _load(session, rid)
-    if not target.download_url:
-        raise APIError(
-            "Cannot roll back to a release with no download_url",
-            code="no_artifact",
-            status_code=409,
-        )
+    _require_trusted_url(target)
     peers = (
         (
             await session.execute(

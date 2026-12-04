@@ -211,6 +211,12 @@ class Settings(BaseSettings):
     # public object URL or a CDN). When blank, local media is served from the
     # backend's own origin.
     media_public_base_url: str = ""
+
+    # Public APK distribution bucket (see docs/operations/APK-DISTRIBUTION.md).
+    # SEPARATE from KYC (private) and media (images). Artifacts are stored at
+    # versioned, never-overwritten paths; the backend only records the resulting
+    # HTTPS URL + SHA-256 on the release — it does not stream large APKs itself.
+    supabase_app_releases_bucket: str = "app-releases"
     # Hard cap on a single uploaded marketing image, in bytes. Default 8 MB.
     media_max_upload_bytes: int = 8 * 1024 * 1024
     # Legacy alias (release/full): the directory the public media proxy endpoint

@@ -34,8 +34,15 @@ const EMPTY: AppReleaseInput = {
   download_url: null,
   checksum_sha256: null,
   release_notes: null,
+  release_notes_hi: null,
   min_supported_version: null,
   is_active: false,
+  is_mandatory: false,
+  runtime_version: null,
+  min_android: null,
+  size_bytes: null,
+  play_store_url: null,
+  app_store_url: null,
 };
 
 export default function ReleasesPage() {
@@ -49,6 +56,8 @@ export default function ReleasesPage() {
   });
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["releases"] });
+  const onErr = (e: unknown) =>
+    toast.error(e instanceof ApiError ? e.message : "Failed");
 
   const create = useMutation({
     mutationFn: (payload: AppReleaseInput) => releasesApi.create(payload),
@@ -58,16 +67,34 @@ export default function ReleasesPage() {
       setForm(EMPTY);
       invalidate();
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Failed"),
+    onError: onErr,
   });
 
-  const toggle = useMutation({
-    mutationFn: (r: AppRelease) => releasesApi.update(r.id, { is_active: !r.is_active }),
-    onSuccess: () => {
-      toast.success("Updated");
+  // Lifecycle: publish / unpublish / rollback share one mutation shape.
+  const act = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: "publish" | "unpublish" | "rollback" }) =>
+      releasesApi[action](id),
+    onSuccess: (_d, v) => {
+      toast.success(
+        v.action === "publish"
+          ? "Published — live on /download"
+          : v.action === "rollback"
+            ? "Rolled back — newer builds archived"
+            : "Unpublished",
+      );
       invalidate();
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Failed"),
+    onError: onErr,
+  });
+
+  const mandatory = useMutation({
+    mutationFn: (r: AppRelease) =>
+      releasesApi.update(r.id, { is_mandatory: !r.is_mandatory }),
+    onSuccess: () => {
+      toast.success("Update policy changed");
+      invalidate();
+    },
+    onError: onErr,
   });
 
   const remove = useMutation({
@@ -76,7 +103,7 @@ export default function ReleasesPage() {
       toast.success("Deleted");
       invalidate();
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Failed"),
+    onError: onErr,
   });
 
   const set = <K extends keyof AppReleaseInput>(k: K, v: AppReleaseInput[K]) =>
@@ -86,7 +113,7 @@ export default function ReleasesPage() {
     <div>
       <PageHeader
         title="App Releases"
-        description="Manage the builds shown on the public /download page. Leave the download URL empty until a real build exists — the site shows an accurate 'coming soon' state."
+        description="Register builds, then Publish to make one live on /download and the in-app update policy. A build with no download URL can't be published (the site shows an honest 'coming soon'). Mandatory forces installs below this version to update."
         actions={<Button onClick={() => setOpen(true)}>Add release</Button>}
       />
 
@@ -106,6 +133,7 @@ export default function ReleasesPage() {
               <Th>Platform</Th>
               <Th>Channel</Th>
               <Th>Version</Th>
+              <Th>Update</Th>
               <Th>Download</Th>
               <Th>Status</Th>
               <Th />
@@ -122,6 +150,16 @@ export default function ReleasesPage() {
                   {r.build_number != null ? ` (${r.build_number})` : ""}
                 </Td>
                 <Td>
+                  <button
+                    onClick={() => mandatory.mutate(r)}
+                    disabled={mandatory.isPending}
+                    className="text-sm underline underline-offset-2"
+                    title="Toggle mandatory"
+                  >
+                    {r.is_mandatory ? "Mandatory" : "Optional"}
+                  </button>
+                </Td>
+                <Td>
                   {r.download_url ? (
                     <a
                       href={r.download_url}
@@ -136,15 +174,36 @@ export default function ReleasesPage() {
                   )}
                 </Td>
                 <Td>
-                  <StatusBadge status={r.is_active ? "active" : "inactive"} />
+                  <StatusBadge status={r.status} />
                 </Td>
                 <Td className="whitespace-nowrap text-right">
+                  {r.status === "published" ? (
+                    <button
+                      onClick={() => act.mutate({ id: r.id, action: "unpublish" })}
+                      disabled={act.isPending}
+                      className="mr-3 text-sm font-medium text-forest underline underline-offset-2"
+                    >
+                      Unpublish
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => act.mutate({ id: r.id, action: "publish" })}
+                      disabled={act.isPending || !r.download_url}
+                      title={r.download_url ? "" : "Add a download URL first"}
+                      className="mr-3 text-sm font-medium text-forest underline underline-offset-2 disabled:opacity-40"
+                    >
+                      Publish
+                    </button>
+                  )}
                   <button
-                    onClick={() => toggle.mutate(r)}
-                    disabled={toggle.isPending}
-                    className="mr-3 text-sm font-medium text-forest underline underline-offset-2"
+                    onClick={() => {
+                      if (confirm("Roll the public listing back to this build? Newer live builds will be archived."))
+                        act.mutate({ id: r.id, action: "rollback" });
+                    }}
+                    disabled={act.isPending || !r.download_url}
+                    className="mr-3 text-sm font-medium text-ink underline underline-offset-2 disabled:opacity-40"
                   >
-                    {r.is_active ? "Deactivate" : "Activate"}
+                    Roll back
                   </button>
                   <button
                     onClick={() => {
@@ -211,18 +270,53 @@ export default function ReleasesPage() {
               }
             />
           </AField>
+          <AField label="Runtime version (OTA)">
+            <Input
+              value={form.runtime_version ?? ""}
+              onChange={(e) => set("runtime_version", e.target.value || null)}
+              placeholder="e.g. 1.0.0"
+            />
+          </AField>
           <AField label="Min supported version">
             <Input
               value={form.min_supported_version ?? ""}
               onChange={(e) => set("min_supported_version", e.target.value || null)}
-              placeholder="optional"
+              placeholder="optional — below this forces update"
+            />
+          </AField>
+          <AField label="Min Android">
+            <Input
+              value={form.min_android ?? ""}
+              onChange={(e) => set("min_android", e.target.value || null)}
+              placeholder="e.g. 7.0"
+            />
+          </AField>
+          <AField label="APK size (bytes)">
+            <Input
+              type="number"
+              value={form.size_bytes ?? ""}
+              onChange={(e) => set("size_bytes", e.target.value ? Number(e.target.value) : null)}
             />
           </AField>
           <AField label="Download URL">
             <Input
               value={form.download_url ?? ""}
               onChange={(e) => set("download_url", e.target.value || null)}
-              placeholder="Store / APK / TestFlight link (leave empty if not ready)"
+              placeholder="Signed APK / store / TestFlight link (empty if not ready)"
+            />
+          </AField>
+          <AField label="Play Store URL">
+            <Input
+              value={form.play_store_url ?? ""}
+              onChange={(e) => set("play_store_url", e.target.value || null)}
+              placeholder="optional"
+            />
+          </AField>
+          <AField label="App Store URL">
+            <Input
+              value={form.app_store_url ?? ""}
+              onChange={(e) => set("app_store_url", e.target.value || null)}
+              placeholder="optional"
             />
           </AField>
           <AField label="APK SHA-256 checksum">
@@ -233,20 +327,36 @@ export default function ReleasesPage() {
             />
           </AField>
         </div>
-        <AField label="Release notes">
+        <AField label="Release notes (English)">
           <Textarea
             value={form.release_notes ?? ""}
             onChange={(e) => set("release_notes", e.target.value || null)}
           />
         </AField>
-        <label className="mt-1 flex items-center gap-2 text-sm text-ink">
-          <input
-            type="checkbox"
-            checked={form.is_active}
-            onChange={(e) => set("is_active", e.target.checked)}
+        <AField label="Release notes (Hindi)">
+          <Textarea
+            value={form.release_notes_hi ?? ""}
+            onChange={(e) => set("release_notes_hi", e.target.value || null)}
           />
-          Active (visible on the public /download page)
-        </label>
+        </AField>
+        <div className="mt-1 flex flex-col gap-2">
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={form.is_active}
+              onChange={(e) => set("is_active", e.target.checked)}
+            />
+            Active (visible on the public /download page)
+          </label>
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={form.is_mandatory ?? false}
+              onChange={(e) => set("is_mandatory", e.target.checked)}
+            />
+            Mandatory (force installs below this version to update)
+          </label>
+        </div>
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="outline" onClick={() => setOpen(false)}>
             Cancel

@@ -272,3 +272,16 @@ async def test_register_build_creates_draft(client: AsyncClient, admin_token):
     # Not public until published.
     pub = await client.get("/api/v1/public/app-releases")
     assert all(x["version"] != "1.4.0" for x in pub.json())
+
+
+async def test_publish_rejects_insecure_url(client: AsyncClient, admin_token):
+    r = await _make(client, admin_token, version="1.0.0")
+    await client.patch(
+        f"/api/v1/admin/app-releases/{r['id']}",
+        headers=_auth(admin_token),
+        json={"download_url": "http://insecure/app.apk"},
+    )
+    bad = await client.post(
+        f"/api/v1/admin/app-releases/{r['id']}/publish", headers=_auth(admin_token)
+    )
+    assert bad.status_code == 409  # HTTPS required

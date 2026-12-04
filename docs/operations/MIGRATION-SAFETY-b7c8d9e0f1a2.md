@@ -65,9 +65,75 @@ SELECT count(*) FROM app_release;                        -- note row count (unch
 - **Rollback**: `alembic downgrade e9f2a1b3c4d7` (drops the additive columns +
   index). Backward-compatible: old backend code ignores the new columns.
 
-## 6. Risk
+## 6. Deploy ordering — DB FIRST (critical)
 
-**Low.** Additive only, no rewrite, no RLS change (RLS inheritance unaffected —
-no new table). Existing `/download` + CRM keep working on `is_active`. Tested on
-SQLite (metadata) and intended for PG apply; the full backend suite passes with
-the new columns (234 passed / 6 skipped).
+The new backend's ORM model maps the 10 columns, so `select(AppRelease)` emits
+`SELECT … app_release.status, …`. If the **code** is deployed before the
+**migration** is applied, those columns don't exist yet and the queries fail.
+
+**Verified empirically** against a legacy-schema DB (app_release with only its
+pre-migration columns, `alembic_version = e9f2a1b3c4d7`):
+
+```
+GET /api/v1/public/app-releases            -> HTTP 500
+GET /api/v1/public/app-update-policy        -> HTTP 500
+  internal_error: (OperationalError) no such column: app_release.status
+```
+
+Blast radius is **confined to the new app-update surface**:
+- Affected (500 until applied): `/public/app-releases`, `/public/app-update-policy`,
+  all `/admin/app-releases*` endpoints.
+- **Unaffected**: `/public/app-config` + `/public/feature-flags` (read the
+  `setting` table, not `app_release`), and the entire core marketplace
+  (auth, bookings, finance, dispatch) — none of it touches `app_release`.
+- The public website `/download*` degrades gracefully: `serverApi.getJson`
+  returns `null` on a non-2xx, so the page renders the honest "coming soon"
+  state rather than crashing.
+
+There is **no auto-migrate on startup or deploy** (no startup hook in `main.py`,
+nothing in the deploy config runs `alembic upgrade`; Vercel deploys on merge).
+So the safe, backend-never-fails sequence is:
+
+1. **(Approval required)** apply `b7c8d9e0f1a2` to Supabase prod (manual,
+   session-pooler :5432) — §5.
+2. **Then** merge PR #50, so Vercel deploys a backend whose columns already
+   exist.
+
+**Do not enable auto-merge** until step 1 is done: auto-merge would merge →
+auto-deploy the new code before the migration, 500-ing the release endpoints.
+
+## 7. Verification results — PostgreSQL 17 + PostGIS
+
+Run on a throwaway **PG 17.11 + PostGIS 3.6.4** cluster, built from the codebase
+to the current prod revision `e9f2a1b3c4d7`, seeded with 3 representative
+`app_release` rows (2 active production, 1 inactive beta):
+
+| Check | Result |
+|---|---|
+| Chain builds to prod head | ✅ reaches `e9f2a1b3c4d7` (single head) |
+| **Upgrade** `→ b7c8d9e0f1a2` | ✅ 10 columns + `ix_app_release_status` added |
+| Existing data preserved | ✅ 3 rows, ids + core fields identical |
+| Backfill | ✅ `status='draft'`, `is_mandatory=false` on existing rows |
+| **Downgrade** `→ e9f2a1b3c4d7` | ✅ 10 columns + index dropped, 3 rows intact |
+| Re-upgrade | ✅ columns restored |
+| **Drift idempotency** (stamp down, cols present, re-upgrade) | ✅ no error, ends at head |
+| RLS / policies / grants | ✅ unchanged (`rowsecurity=true`, no policies, grants = owner only; anon/authenticated stay revoked) |
+| **Old backend (origin/main, pre-#50) vs migrated DB** | ✅ `GET /public/app-releases` → **HTTP 200** (ignores new columns) |
+| **Backup → restore** (`pg_dump -Fc` → `pg_restore` into fresh DB) | ✅ exit 0, head `b7c8d9e0f1a2`, 3 rows, 10 cols, PostGIS + RLS intact |
+
+Together with §6's result (new backend → 500 on an *un*migrated DB), this proves
+expand-and-contract safety: the migration can be applied while the **current**
+prod backend runs (it stays up), and the **new** backend works only after the
+columns exist — hence **DB-first**.
+
+> The real prod backup is operational and credential-gated (session-pooler
+> creds): `pg_dump -Fc "<prod_url>" -f backup_$(date +%F).dump` before apply;
+> restore-test it into a scratch DB with `pg_restore` before relying on it.
+
+## 8. Risk
+
+**Low (migration itself).** Additive only, no rewrite, no RLS change (RLS
+inheritance unaffected — no new table). Tested on SQLite (metadata) and intended
+for PG apply; the full backend suite passes with the new columns
+(235 passed / 6 skipped). The only real hazard is **deploy ordering** (§6),
+handled by applying the migration before the code deploy.
