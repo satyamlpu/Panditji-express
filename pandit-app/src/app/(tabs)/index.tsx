@@ -6,6 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { usePolling } from "../../hooks";
+import { ProtectedActivity, useActivityLock } from "../../lib/updates";
 import { bookingsService, offersService, partnerService } from "../../services";
 import { ACTIVE_STATES } from "../../constants";
 import { secondsLeft } from "../../utils";
@@ -42,6 +43,10 @@ export default function Dashboard() {
   const [acting, setActing] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [, setTick] = useState(0);
+
+  // A live incoming offer is a protected activity — don't cover it with an
+  // update prompt while the partner is deciding (countdowns are running).
+  useActivityLock(ProtectedActivity.Offer, offers.length > 0);
 
   const refresh = useCallback(async () => {
     try {

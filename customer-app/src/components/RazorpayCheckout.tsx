@@ -19,6 +19,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import type { ShouldStartLoadRequest } from "react-native-webview/lib/WebViewTypes";
 import { Icon, Txt, spacing, useColors } from "../design";
+import { ProtectedActivity, useActivityLock } from "../lib/updates";
 import { RAZORPAY_BUSINESS_NAME, RAZORPAY_KEY_ID } from "../lib/env";
 import type { RazorpayOrder } from "../services";
 
@@ -105,6 +106,8 @@ export function RazorpayCheckout({
   onResult: (outcome: CheckoutOutcome) => void;
 }) {
   const colors = useColors();
+  // Never let an OTA reload or update prompt interrupt an open checkout sheet.
+  useActivityLock(ProtectedActivity.Payment, visible && !!order);
 
   const html = useMemo(() => {
     if (!order) return "";

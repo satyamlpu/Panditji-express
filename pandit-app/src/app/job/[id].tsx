@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { ApiError } from "../../lib/api";
 import { usePolling } from "../../hooks";
+import { ProtectedActivity, useActivityLock } from "../../lib/updates";
 import { bookingsService, geoService } from "../../services";
 import { nextStep } from "../../constants";
 import {
@@ -60,6 +61,12 @@ export default function Job() {
 
   const handleRef = useRef<TrackingHandle | null>(null);
   const lastRouteAt = useRef(0);
+
+  // Partner navigation, an ongoing puja, and live location sharing are protected
+  // activities — defer any update prompt/reload while they are active.
+  useActivityLock(ProtectedActivity.Tracking, sharing || bgTracking);
+  useActivityLock(ProtectedActivity.Navigation, b?.status === "en_route");
+  useActivityLock(ProtectedActivity.Puja, b?.status === "in_progress");
   // Mirror the latest booking into a ref so the GPS-fix callbacks (captured once)
   // always read the current destination without re-subscribing the watcher.
   const bRef = useRef<Booking | null>(null);

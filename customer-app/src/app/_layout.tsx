@@ -6,6 +6,8 @@ import { AuthProvider } from "../lib/auth";
 import { I18nProvider } from "../lib/i18n";
 import { NotificationsGate } from "../lib/notifications";
 import { OfflineBanner } from "../components/OfflineBanner";
+import { UpdateGate } from "../components/updates/UpdateGate";
+import { ActivityLockProvider, AppUpdatesProvider, RemoteConfigProvider } from "../lib/updates";
 import { ThemeProvider, useTheme } from "../design";
 import "../lib/observability";
 
@@ -39,6 +41,7 @@ function ThemedStack() {
       </Stack>
       <NotificationsGate />
       <OfflineBanner />
+      <UpdateGate />
     </>
   );
 }
@@ -48,9 +51,15 @@ function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <I18nProvider>
-          <AuthProvider>
-            <ThemedStack />
-          </AuthProvider>
+          <ActivityLockProvider>
+            <RemoteConfigProvider>
+              <AppUpdatesProvider>
+                <AuthProvider>
+                  <ThemedStack />
+                </AuthProvider>
+              </AppUpdatesProvider>
+            </RemoteConfigProvider>
+          </ActivityLockProvider>
         </I18nProvider>
       </ThemeProvider>
     </SafeAreaProvider>

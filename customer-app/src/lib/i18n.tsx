@@ -46,6 +46,32 @@ const en: Dict = {
   saving: "Saving…",
   changesSaved: "Changes saved",
   couldNotSave: "Could not save your changes.",
+  // app updates
+  about: "About",
+  appVersion: "Version",
+  checkForUpdates: "Check for updates",
+  checkingForUpdates: "Checking…",
+  upToDate: "You're on the latest version",
+  updateAvailable: "Update available",
+  updateOptionalBody: "A new version of Pandit Ji Express is available with improvements and fixes.",
+  updateNow: "Update now",
+  updateLater: "Later",
+  whatsNew: "What's new",
+  updateMandatoryTitle: "Update required",
+  updateMandatoryBody:
+    "Please update to the latest version to keep using Pandit Ji Express.",
+  updateDownload: "Download update",
+  maintenanceTitle: "Under maintenance",
+  maintenanceBody:
+    "Pandit Ji Express is undergoing scheduled maintenance. Please check back shortly.",
+  updateReadyTitle: "Update ready",
+  updateReadyBody: "Restart to apply the latest update.",
+  restart: "Restart",
+  updateFailed: "Couldn't update",
+  updateFailedBody:
+    "We couldn't download the latest update. You can keep using the app and try again.",
+  updateOfflineNote: "You're offline. We'll check for updates when you're back online.",
+  dismiss: "Dismiss",
 };
 
 const hi: Dict = {
@@ -82,6 +108,32 @@ const hi: Dict = {
   saving: "सहेजा जा रहा है…",
   changesSaved: "बदलाव सहेजे गए",
   couldNotSave: "आपके बदलाव सहेजे नहीं जा सके।",
+  // app updates
+  about: "ऐप के बारे में",
+  appVersion: "संस्करण",
+  checkForUpdates: "अपडेट जांचें",
+  checkingForUpdates: "जाँच हो रही है…",
+  upToDate: "आप नवीनतम संस्करण पर हैं",
+  updateAvailable: "अपडेट उपलब्ध है",
+  updateOptionalBody: "पंडित जी एक्सप्रेस का नया संस्करण उपलब्ध है, जिसमें सुधार और बदलाव हैं।",
+  updateNow: "अभी अपडेट करें",
+  updateLater: "बाद में",
+  whatsNew: "नया क्या है",
+  updateMandatoryTitle: "अपडेट ज़रूरी है",
+  updateMandatoryBody:
+    "पंडित जी एक्सप्रेस का उपयोग जारी रखने के लिए कृपया नवीनतम संस्करण पर अपडेट करें।",
+  updateDownload: "अपडेट डाउनलोड करें",
+  maintenanceTitle: "रखरखाव जारी है",
+  maintenanceBody:
+    "पंडित जी एक्सप्रेस में नियोजित रखरखाव चल रहा है। कृपया थोड़ी देर बाद फिर आएँ।",
+  updateReadyTitle: "अपडेट तैयार है",
+  updateReadyBody: "नवीनतम अपडेट लागू करने के लिए पुनः आरंभ करें।",
+  restart: "पुनः आरंभ करें",
+  updateFailed: "अपडेट नहीं हो सका",
+  updateFailedBody:
+    "हम नवीनतम अपडेट डाउनलोड नहीं कर सके। आप ऐप का उपयोग जारी रख सकते हैं और फिर कोशिश कर सकते हैं।",
+  updateOfflineNote: "आप ऑफ़लाइन हैं। ऑनलाइन होने पर हम अपडेट जाँचेंगे।",
+  dismiss: "खारिज करें",
 };
 
 const DICTS: Record<Locale, Dict> = { en, hi };
