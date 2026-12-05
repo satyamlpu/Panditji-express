@@ -567,12 +567,20 @@ async def dispatch_due_scheduled(
     _: None = Depends(_require_scheduler),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """Dispatch scheduled bookings whose time has arrived.
+    """Server-driven booking progression — the single endpoint an external cron
+    hits so neither scheduled dispatch nor expired-offer recovery depends on a
+    client happening to poll.
 
-    Meant to be polled by an external cron (Vercel Cron / GitHub Action). Picks
-    scheduled bookings still at ``requested`` whose ``scheduled_at`` has passed
-    and starts dispatch for each. Idempotent — a booking leaves ``requested`` as
-    soon as dispatch starts, so it is never picked twice. No background worker."""
+    Two passes, both idempotent and concurrency-safe:
+
+    1. **Scheduled dispatch** — scheduled bookings still at ``requested`` whose
+       ``scheduled_at`` has passed start dispatch. ``skip_locked`` means two
+       overlapping cron runs never dispatch the same booking.
+    2. **Expired-offer sweep** — bookings whose live offer has passed its TTL are
+       advanced to the next candidate (or settled as no-match), so a pandit who
+       lets an offer lapse no longer stalls the booking until someone reads it.
+
+    No background worker required."""
     now = utcnow()
     due = (
         await session.execute(
@@ -585,6 +593,7 @@ async def dispatch_due_scheduled(
             )
             .order_by(Booking.scheduled_at.asc())
             .limit(100)
+            .with_for_update(skip_locked=True)
         )
     ).scalars().all()
 
@@ -593,4 +602,10 @@ async def dispatch_due_scheduled(
         await dispatch.start_dispatch(session, booking)
         dispatched += 1
 
-    return {"dispatched": dispatched, "checked_at": now.isoformat()}
+    expired_swept = await dispatch.sweep_expired_offers(session)
+
+    return {
+        "dispatched": dispatched,
+        "expired_swept": expired_swept,
+        "checked_at": now.isoformat(),
+    }

@@ -77,6 +77,13 @@ covered**.
 
 - `GITHUB_TOKEN` is used only inside CI with `contents: write`; it is **never**
   exposed to the mobile apps or the website frontend.
+- **Draft registration uses a scoped credential, not a personal admin token.**
+  The CI `register-build` call authenticates with `X-Release-Token`
+  (`secrets.BACKEND_RELEASE_TOKEN`, equal to the backend's
+  `RELEASE_REGISTRATION_TOKEN`). That token is narrowly scoped to this one
+  draft-only endpoint — it can register a `draft`, inactive release but can never
+  publish — and is revoked by rotating the env var. A full admin JWT still works
+  for humans, so no behaviour is lost. See the backend `require_release_registrant`.
 - No Supabase service-role key is needed for APK hosting.
 - Immutability: a published tag/asset is never overwritten.
 

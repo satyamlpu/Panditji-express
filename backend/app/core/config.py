@@ -98,6 +98,15 @@ class Settings(BaseSettings):
     # scheduled bookings dispatch at their time. No background worker required.
     scheduler_secret: str = ""
 
+    # Narrowly scoped, revocable credential for the CI release-registration hook
+    # (POST /api/v1/admin/app-releases/register-build). Empty = disabled, so only
+    # a full admin JWT can register a build (today's behaviour — no regression).
+    # Set it in prod and store the same value as the GitHub Actions secret
+    # BACKEND_RELEASE_TOKEN, so CI registers draft builds WITHOUT a personal,
+    # expiring admin session token. Rotate the value to revoke. Scope is limited
+    # to creating DRAFT, inactive releases — it can never publish.
+    release_registration_token: str = ""
+
     # Marketplace payments (mock gateway in dev). The webhook secret signs the
     # provider callback; a real gateway (e.g. Razorpay) replaces the mock while
     # the verification + idempotency + ledger flow stays the same.
