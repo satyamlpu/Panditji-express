@@ -285,3 +285,58 @@ async def test_publish_rejects_insecure_url(client: AsyncClient, admin_token):
         f"/api/v1/admin/app-releases/{r['id']}/publish", headers=_auth(admin_token)
     )
     assert bad.status_code == 409  # HTTPS required
+
+
+async def test_register_build_via_scoped_release_token(
+    client: AsyncClient, monkeypatch
+):
+    """CI registers a DRAFT build with the scoped X-Release-Token and no admin
+    JWT. A wrong token — or an unset server token — falls back to admin auth and
+    is rejected (401). Admin-JWT success is covered by the test above, so this
+    proves the scoped path without regressing the old one."""
+    from app.core import config
+
+    monkeypatch.setattr(
+        config.settings, "release_registration_token", "rel-tok-abc", raising=False
+    )
+    body = {
+        "app_type": "customer",
+        "platform": "android",
+        "version": "2.0.0",
+        "build_number": 20,
+        "runtime_version": "2.0.0",
+        "download_url": (
+            "https://github.com/x/y/releases/download/customer-v2.0.0+20/app.apk"
+        ),
+        "checksum_sha256": "cafebabe",
+        "size_bytes": 60000000,
+    }
+
+    # Scoped token → authorized; DRAFT + inactive, so it can never auto-publish.
+    r = await client.post(
+        "/api/v1/admin/app-releases/register-build",
+        headers={"X-Release-Token": "rel-tok-abc"},
+        json=body,
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["status"] == "draft"
+    assert r.json()["is_active"] is False
+
+    # Wrong token + no admin JWT → admin fallback → 401.
+    r2 = await client.post(
+        "/api/v1/admin/app-releases/register-build",
+        headers={"X-Release-Token": "nope"},
+        json=body,
+    )
+    assert r2.status_code == 401, r2.text
+
+    # Token unset server-side → token path disabled → still admin-only (401).
+    monkeypatch.setattr(
+        config.settings, "release_registration_token", "", raising=False
+    )
+    r3 = await client.post(
+        "/api/v1/admin/app-releases/register-build",
+        headers={"X-Release-Token": "rel-tok-abc"},
+        json=body,
+    )
+    assert r3.status_code == 401, r3.text

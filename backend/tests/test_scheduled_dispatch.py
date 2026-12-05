@@ -14,7 +14,7 @@ from app.marketplace.constants import BookingMode, BookingStatus
 from app.marketplace.models import Booking, Customer
 from app.models.service import Service
 from tests.conftest import TestSession
-from tests.test_marketplace import LAT, LNG, _make_pandit
+from tests.test_marketplace import LAT, LNG, _book, _make_pandit, _token
 
 SECRET = "sched-secret-xyz"
 
@@ -118,3 +118,47 @@ async def test_wrong_token_rejected(client: AsyncClient, monkeypatch):
     # Missing header too.
     r2 = await client.post("/api/v1/mp/admin/scheduler/dispatch-due")
     assert r2.status_code == 401
+
+
+async def test_expired_offer_is_swept_server_side(
+    client: AsyncClient, service_id, monkeypatch
+):
+    """An offer that lapses is advanced by the cron sweep — not only when a
+    client happens to read the booking (the old lazy-tick-on-read behaviour)."""
+    from sqlalchemy import update
+
+    from app.core import config
+    from app.marketplace.constants import DispatchOutcome
+    from app.marketplace.models import DispatchAttempt
+
+    monkeypatch.setattr(config.settings, "scheduler_secret", SECRET, raising=False)
+
+    await _make_pandit("+910000004101", LAT, LNG, service_id)
+    ctok = await _token(client, "+919999901010", "customer")
+    booking = await _book(client, ctok)
+    bid = booking["id"]
+    assert booking["status"] == BookingStatus.AWAITING_ACCEPTANCE
+
+    # Force the live offer past its TTL without anyone reading the booking.
+    async with TestSession() as s:
+        await s.execute(
+            update(DispatchAttempt)
+            .where(
+                DispatchAttempt.booking_id == uuid.UUID(bid),
+                DispatchAttempt.outcome == DispatchOutcome.OFFERED,
+            )
+            .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        await s.commit()
+
+    # No read has happened, so the lazy tick hasn't run: still awaiting.
+    assert await _status(bid) == BookingStatus.AWAITING_ACCEPTANCE
+
+    r = await client.post(
+        "/api/v1/mp/admin/scheduler/dispatch-due",
+        headers={"X-Scheduler-Token": SECRET},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["expired_swept"] >= 1
+    # The only pandit was already offered → the booking advances off awaiting.
+    assert await _status(bid) != BookingStatus.AWAITING_ACCEPTANCE

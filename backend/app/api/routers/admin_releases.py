@@ -11,7 +11,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.admin_util import parse_uuid
-from app.api.deps import CurrentAdmin, client_ip, require_admin
+from app.api.deps import (
+    CurrentAdmin,
+    ReleaseRegistrant,
+    client_ip,
+    require_admin,
+    require_release_registrant,
+)
 from app.core.constants import Audit
 from app.core.errors import APIError, NotFoundError
 from app.db.base import utcnow
@@ -33,10 +39,12 @@ from app.services.revalidate import revalidate_tags
 # on the site immediately, with no redeploy.
 _RELEASE_TAGS = ["releases"]
 
+# No router-level auth dependency: every human route below declares
+# ``Depends(require_admin)`` explicitly, while ``register-build`` uses the
+# narrower ``require_release_registrant`` (admin JWT OR the scoped CI token).
 router = APIRouter(
     prefix="/api/v1/admin/app-releases",
     tags=["admin:releases"],
-    dependencies=[Depends(require_admin)],
 )
 
 
@@ -81,6 +89,7 @@ async def list_releases(
     session: AsyncSession = Depends(get_session),
     app_type: str | None = Query(default=None),
     platform: str | None = Query(default=None),
+    _admin: CurrentAdmin = Depends(require_admin),
 ) -> list[AppReleaseOut]:
     stmt = select(AppRelease)
     if app_type:
@@ -337,14 +346,15 @@ async def rollback_release(
 async def register_build(
     payload: BuildRegister,
     request: Request,
-    admin: CurrentAdmin = Depends(require_admin),
+    registrant: ReleaseRegistrant = Depends(require_release_registrant),
     session: AsyncSession = Depends(get_session),
 ) -> AppReleaseOut:
     """Register a verified native build as a DRAFT (used by the CI post-build hook).
 
-    Expects already-verified artifact metadata (package id/signing/versionCode are
-    checked in CI before this call). Stored as draft+inactive; a human still runs
-    the publish gate. Never auto-publishes.
+    Authorized by ``require_release_registrant``: the scoped CI release token
+    (preferred) or a full admin JWT. Expects already-verified artifact metadata
+    (package id/signing/versionCode are checked in CI before this call). Stored
+    as draft+inactive; a human still runs the publish gate. Never auto-publishes.
     """
     row = AppRelease(
         app_type=payload.app_type,
@@ -368,13 +378,14 @@ async def register_build(
     await audit(
         session,
         action=Audit.CREATE,
-        actor_id=admin.id,
-        actor_email=admin.email,
+        actor_id=registrant.actor_id,
+        actor_email=registrant.actor_email,
         entity="app_release",
         entity_id=str(row.id),
         ip=client_ip(request),
         meta={
             "source": "ci_build",
+            "auth_via": registrant.via,
             "app_type": row.app_type,
             "platform": row.platform,
             "version": row.version,
