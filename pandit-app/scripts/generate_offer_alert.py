@@ -5,7 +5,7 @@ alert sound.
 
 ORIGINAL WORK. This asset is synthesized from scratch by additive synthesis in
 this script. Nothing here is sampled, downloaded, or copied from Rapido or any
-other third party. The output (assets/sounds/offer-alert.wav) is therefore an
+other third party. The output (assets/sounds/offer_alert.wav) is therefore an
 original, royalty-free sound owned by this project and safe to ship.
 
 Sound design
@@ -38,7 +38,7 @@ OUT_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "assets",
     "sounds",
-    "offer-alert.wav",
+    "offer_alert.wav",
 )
 
 # Rising three-note phrase (Hz). Roughly Sa (C5), Ga (E5), Pa (G5) — a bright,

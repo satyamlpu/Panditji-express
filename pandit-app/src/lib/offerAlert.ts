@@ -3,7 +3,7 @@
  *
  * This is the single integration point the dashboard calls (via
  * `useOfferArrival`) when a new "incoming booking" offer arrives. It plays an
- * original, bundled bell chime (`assets/sounds/offer-alert.wav`, synthesized by
+ * original, bundled bell chime (`assets/sounds/offer_alert.wav`, synthesized by
  * `scripts/generate_offer_alert.py`) on a loop while an offer is on screen, and
  * stops when the offer is accepted / declined / expires / the list empties.
  *
@@ -67,7 +67,7 @@ function ensurePlayer(): AudioPlayer | null {
   }
   if (!player) {
     try {
-      player = createAudioPlayer(require("../../assets/sounds/offer-alert.wav"));
+      player = createAudioPlayer(require("../../assets/sounds/offer_alert.wav"));
       player.loop = true;
       player.volume = 1.0;
     } catch {
