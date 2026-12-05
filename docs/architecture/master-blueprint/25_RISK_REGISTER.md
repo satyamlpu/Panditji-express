@@ -6,7 +6,7 @@ Severity = Likelihood × Impact. Owner is a role. Status reflects current realit
 |---|---|:--:|---|---|---|
 | R1 | **No real SMS/OTP provider** → mobile auth can't work in prod (OTP not delivered) | **High** | Open/Blocked | Integrate DLT SMS provider; keep OTP hardening | P4 |
 | R2 | **Payments are a mock** → no real money flow; risk if mistaken for live | **High** | Open | Integrate PSP w/ verified webhooks + idempotency keys | P4 |
-| R3 | **Default admin password** (`Admin!Pandit123`) public in repo, not boot-guarded | **High** | Open | Change immediately; add MFA; guard in `validate_runtime` | P0/P1 |
+| R3 | **Default admin password** (`change-me-seed-admin-password`) public in repo, not boot-guarded | **High** | Open | Change immediately; add MFA; guard in `validate_runtime` | P0/P1 |
 | R4 | **Monitoring blind** (Sentry no DSN) → prod errors invisible | High | Open | Set DSN + alerting | P0 |
 | R5 | **Backups unproven** (no run, no restore drill, PITR unknown) | **High** | Open | Run backup, drill restore, enable PITR | P0/P20 |
 | R6 | **Rate limiter single-instance** without shared store (fail-open on outage) | Med | Open | Provision Redis; alert on store-down | P0/P1 |

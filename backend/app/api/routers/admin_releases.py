@@ -6,7 +6,7 @@ download links — a release with no build simply has a null download_url.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,12 @@ from app.schemas.release import (
 )
 from app.services.app_update import compare_versions
 from app.services.audit import audit
+from app.services.revalidate import revalidate_tags
+
+# Public download pages (`/download*`) + the in-app policy read the "releases"
+# cache tag; invalidate it on every state change so a CRM publish/rollback shows
+# on the site immediately, with no redeploy.
+_RELEASE_TAGS = ["releases"]
 
 router = APIRouter(
     prefix="/api/v1/admin/app-releases",
@@ -205,6 +211,7 @@ async def _transition(
 async def publish_release(
     rid: str,
     request: Request,
+    bg: BackgroundTasks,
     admin: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> AppReleaseOut:
@@ -212,7 +219,7 @@ async def publish_release(
     ``download_url`` cannot be published — the site must never link a dead URL."""
     row = await _load(session, rid)
     _require_trusted_url(row)
-    return await _transition(
+    out = await _transition(
         session,
         request,
         admin,
@@ -221,16 +228,19 @@ async def publish_release(
         is_active=True,
         action=Audit.PUBLISH,
     )
+    bg.add_task(revalidate_tags, _RELEASE_TAGS)
+    return out
 
 
 @router.post("/{rid}/unpublish", response_model=AppReleaseOut)
 async def unpublish_release(
     rid: str,
     request: Request,
+    bg: BackgroundTasks,
     admin: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> AppReleaseOut:
-    return await _transition(
+    out = await _transition(
         session,
         request,
         admin,
@@ -239,16 +249,19 @@ async def unpublish_release(
         is_active=False,
         action=Audit.UNPUBLISH,
     )
+    bg.add_task(revalidate_tags, _RELEASE_TAGS)
+    return out
 
 
 @router.post("/{rid}/archive", response_model=AppReleaseOut)
 async def archive_release(
     rid: str,
     request: Request,
+    bg: BackgroundTasks,
     admin: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> AppReleaseOut:
-    return await _transition(
+    out = await _transition(
         session,
         request,
         admin,
@@ -257,12 +270,15 @@ async def archive_release(
         is_active=False,
         action=Audit.UNPUBLISH,
     )
+    bg.add_task(revalidate_tags, _RELEASE_TAGS)
+    return out
 
 
 @router.post("/{rid}/rollback", response_model=AppReleaseOut)
 async def rollback_release(
     rid: str,
     request: Request,
+    bg: BackgroundTasks,
     admin: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> AppReleaseOut:
@@ -313,6 +329,7 @@ async def rollback_release(
             "platform": target.platform,
         },
     )
+    bg.add_task(revalidate_tags, _RELEASE_TAGS)
     return _out(target)
 
 

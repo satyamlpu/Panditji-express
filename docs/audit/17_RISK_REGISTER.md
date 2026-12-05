@@ -23,7 +23,7 @@ Likelihood (L) / Impact (I): H/M/L. Priority = L×I weighted by money/data criti
 | RK-17 | **Suspended pandit retains API access.** | L | M | Medium | `08` S5 | Status gate in principal. | P1 |
 | RK-18 | **Rate limiter in-memory + ignores XFF** — bypass/ineffective at scale. | M | M | Medium | `08` S8 | Redis limiter + trusted XFF. | P1/P4 |
 | RK-19 | **No concurrency/frontend/e2e/load tests.** | H | M | Medium | `11` | Add the test matrix + load tests. | P1,P10 |
-| RK-20 | **Default seed-admin password** (`Admin!Pandit123`) if not overridden. | L | H | Medium | `08`, `config.py:59` | Force change on deploy. | P3 |
+| RK-20 | **Default seed-admin password** (`change-me-seed-admin-password`) if not overridden. | L | H | Medium | `08`, `config.py:59` | Force change on deploy. | P3 |
 | RK-21 | **OTP unsalted SHA-256**; **upload trusts content-type**; **debug defaults True**. | L | M | Low | `08` S6,S7,S9 | Keyed hash; sniff bytes; force debug off. | P1/P7 |
 | RK-22 | **GPS location not purged on tracking end**; no retention policy. | L | M | Low | `06` | Purge on terminal; retention policy. | P8 |
 | RK-23 | **psycopg not installed** — documented PG deploy fails at import. | M | M | Low | `01`, `04` | Enable psycopg. | P2 |

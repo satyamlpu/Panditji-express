@@ -45,3 +45,6 @@ Thumbs.db
 
 # local venv symlink (machine-specific)
 backend/.venv
+
+# OTA code-signing private keys (kept OUTSIDE the repo)
+**/private-key.pem
