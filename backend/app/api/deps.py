@@ -6,14 +6,16 @@ from the JWT (which carries only the user id) or from the client.
 
 from __future__ import annotations
 
+import hmac
 import uuid
 from dataclasses import dataclass
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.constants import AdminStatus, Role
 from app.core.errors import ForbiddenError, UnauthorizedError
 from app.core.security import ACCESS, decode_token
@@ -72,6 +74,43 @@ def require_admin(admin: CurrentAdmin = Depends(get_current_admin)) -> CurrentAd
     if admin.role != Role.ADMIN:
         raise ForbiddenError()
     return admin
+
+
+@dataclass
+class ReleaseRegistrant:
+    """Who registered a CI build: a full admin, or the scoped CI release token."""
+
+    actor_id: str | None
+    actor_email: str
+    via: str  # "admin" | "release_token"
+
+
+async def require_release_registrant(
+    request: Request,
+    x_release_token: str | None = Header(default=None),
+    token: str | None = Depends(oauth2_scheme),
+    session: AsyncSession = Depends(get_session),
+) -> ReleaseRegistrant:
+    """Authorize the CI release-registration hook (draft builds only).
+
+    Accepts EITHER a scoped, revocable release token (the ``X-Release-Token``
+    header, compared in constant time against ``RELEASE_REGISTRATION_TOKEN``) OR
+    a full admin JWT. The token is the preferred CI credential: it is narrowly
+    scoped to this one draft-only endpoint and is revoked by rotating the env
+    var, so CI never needs a personal, expiring admin session token. When
+    ``RELEASE_REGISTRATION_TOKEN`` is unset the token path is disabled and only
+    an admin JWT works — identical to today's behaviour (no regression)."""
+    secret = settings.release_registration_token
+    if x_release_token and secret and hmac.compare_digest(x_release_token, secret):
+        return ReleaseRegistrant(
+            actor_id=None,
+            actor_email="ci-release-bot@panditjiexpress.in",
+            via="release_token",
+        )
+    admin = await get_current_admin(request, token=token, session=session)
+    if admin.role != Role.ADMIN:
+        raise ForbiddenError()
+    return ReleaseRegistrant(actor_id=admin.id, actor_email=admin.email, via="admin")
 
 
 def client_ip(request: Request) -> str:

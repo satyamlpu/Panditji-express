@@ -1,0 +1,50 @@
+name: Scheduled booking dispatch
+
+# Server-side driver for the booking lifecycle: POSTs the backend's
+# `/api/v1/mp/admin/scheduler/dispatch-due`, which (1) dispatches scheduled
+# bookings whose time has arrived and (2) sweeps expired offers to the next
+# pandit. This is what makes scheduled dispatch and expired-offer recovery
+# server-driven rather than dependent on a customer app happening to poll.
+#
+# Free: GitHub-hosted scheduled workflow, no paid infra. Secure: authenticated
+# with the X-Scheduler-Token shared secret (never a user token). Note GitHub's
+# cron is best-effort with ~5-minute minimum granularity; for a tighter SLA than
+# the 60s offer TTL, point an external minute-cron (e.g. cron-job.org) or a
+# Vercel Pro Cron at the SAME endpoint with the same header — no code change.
+#
+# Required (repo settings):
+#   vars.BACKEND_URL        - e.g. https://panditji-express2.vercel.app
+#   secrets.SCHEDULER_TOKEN - must equal the backend's SCHEDULER_SECRET
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: scheduler-dispatch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: POST dispatch-due
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+          SCHEDULER_TOKEN: ${{ secrets.SCHEDULER_TOKEN }}
+        run: |
+          # Unconfigured ⇒ exit 0 (don't spam failures before the owner wires it).
+          test -n "$BACKEND_URL" || { echo "BACKEND_URL var not set — skipping."; exit 0; }
+          test -n "$SCHEDULER_TOKEN" || { echo "SCHEDULER_TOKEN secret not set — skipping."; exit 0; }
+          code=$(curl -sS -o /tmp/out.json -w "%{http_code}" \
+            -X POST "$BACKEND_URL/api/v1/mp/admin/scheduler/dispatch-due" \
+            -H "X-Scheduler-Token: $SCHEDULER_TOKEN")
+          echo "HTTP $code"; cat /tmp/out.json 2>/dev/null || true; echo
+          # 503 = scheduler intentionally disabled server-side (SCHEDULER_SECRET
+          # unset) — not a failure.
+          if [ "$code" = "503" ]; then echo "Scheduler disabled server-side; nothing to do."; exit 0; fi
+          [ "$code" = "200" ] || { echo "dispatch-due failed (HTTP $code)"; exit 1; }

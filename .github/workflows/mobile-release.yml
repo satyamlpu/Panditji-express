@@ -18,7 +18,9 @@ name: Mobile Release (OTA / Native)
 #
 # Required secrets/vars (repo settings — never in the app, website, or repo):
 #   secrets.EXPO_TOKEN                              - Expo access token
-#   secrets.BACKEND_ADMIN_TOKEN                     - admin JWT for register-build
+#   secrets.BACKEND_RELEASE_TOKEN                   - scoped, revocable release-
+#       registration token (X-Release-Token) for register-build. Must equal the
+#       backend's RELEASE_REGISTRATION_TOKEN. NOT a personal admin JWT.
 #   secrets.EXPO_CODE_SIGNING_PRIVATE_KEY_CUSTOMER  - PEM, signs customer OTA
 #   secrets.EXPO_CODE_SIGNING_PRIVATE_KEY_PARTNER   - PEM, signs partner OTA
 #   vars.BACKEND_URL                                - e.g. https://panditji-express2.vercel.app
@@ -185,11 +187,11 @@ jobs:
       - name: Register DRAFT release in backend (durable GitHub URL)
         env:
           BACKEND_URL: ${{ vars.BACKEND_URL }}
-          ADMIN_TOKEN: ${{ secrets.BACKEND_ADMIN_TOKEN }}
+          RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN }}
         run: |
-          test -n "$BACKEND_URL" && test -n "$ADMIN_TOKEN" || { echo "BACKEND_URL / BACKEND_ADMIN_TOKEN not set"; exit 1; }
+          test -n "$BACKEND_URL" && test -n "$RELEASE_TOKEN" || { echo "BACKEND_URL / BACKEND_RELEASE_TOKEN not set"; exit 1; }
           curl -fsS -X POST "$BACKEND_URL/api/v1/admin/app-releases/register-build" \
-            -H "Authorization: Bearer $ADMIN_TOKEN" \
+            -H "X-Release-Token: $RELEASE_TOKEN" \
             -H "Content-Type: application/json" \
             --data @- <<JSON
           {

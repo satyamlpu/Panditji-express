@@ -326,6 +326,45 @@ async def tick(session: AsyncSession, booking: Booking) -> None:
         await _offer_next_or_fail(session, booking)
 
 
+async def sweep_expired_offers(session: AsyncSession, *, limit: int = 200) -> int:
+    """Server-side expiry of stale offers, so recovery never depends on a client
+    happening to read the booking.
+
+    Finds bookings still awaiting acceptance whose live offer has passed its TTL,
+    locks each row (``skip_locked`` so concurrent sweeps/accepts don't collide),
+    and advances it to the next eligible candidate — or settles it as no-match —
+    via the same ``tick`` path used on reads. Returns how many bookings were
+    advanced. A no-op when nothing has expired."""
+    now = _now()
+    due_ids = (
+        await session.execute(
+            select(Booking.id)
+            .join(DispatchAttempt, DispatchAttempt.booking_id == Booking.id)
+            .where(
+                Booking.status == BookingStatus.AWAITING_ACCEPTANCE,
+                DispatchAttempt.outcome == DispatchOutcome.OFFERED,
+                DispatchAttempt.expires_at <= now,
+            )
+            .order_by(DispatchAttempt.expires_at.asc())
+            .limit(limit)
+        )
+    ).scalars().all()
+
+    swept = 0
+    for bid in due_ids:
+        booking = (
+            await session.execute(
+                select(Booking).where(Booking.id == bid).with_for_update(skip_locked=True)
+            )
+        ).scalar_one_or_none()
+        # None ⇒ row locked by a concurrent sweep/accept; skip it this pass.
+        if booking is None or booking.status != BookingStatus.AWAITING_ACCEPTANCE:
+            continue
+        await tick(session, booking)
+        swept += 1
+    return swept
+
+
 async def accept_offer(session: AsyncSession, pandit: Pandit, booking_id) -> Booking:
     """A partner accepts their live offer. Confirms only if still valid + free.
 

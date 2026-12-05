@@ -58,17 +58,21 @@ _Operational companion to [`docs/integrations/PROVIDER-SETUP.md`](../integration
 
 ## 4. Scheduler (future-dated bookings) & offer expiry
 
-**What needs the scheduler vs. what does not (verified in code):**
-- **Booking-offer expiry (60s TTL) does NOT need the scheduler.** It is lazy: `dispatch.tick()` (`dispatch.py:311`) expires a stale offer and advances to the next partner on any read of the booking, and it is called from the customer status-poll (`customer.py:299`). `accept_offer` also rejects an expired offer at accept time. So offer expiry already works in production with no cron.
-- **The `dispatch-due` scheduler is only for `SCHEDULED` (future-time) bookings** — it starts dispatch when their time arrives. It is **disabled (503) until `SCHEDULER_SECRET` is set** (verified live: `POST /api/v1/mp/admin/scheduler/dispatch-due` → `503 scheduler_disabled`). No Vercel cron is wired yet.
+**What the `dispatch-due` endpoint does (two passes, both server-side):**
+- **Scheduled dispatch** — `SCHEDULED` (future-time) bookings start dispatch when their time arrives (`skip_locked`, so overlapping cron runs never double-dispatch).
+- **Expired-offer sweep** — offers past their 60s TTL are advanced to the next partner (or settled as no-match) by `dispatch.sweep_expired_offers()`, so recovery no longer depends on a customer happening to poll. (The lazy `dispatch.tick()` on read still runs as a belt-and-braces fast path; `accept_offer` still rejects an expired offer at accept time.)
+- The endpoint is **disabled (503) until `SCHEDULER_SECRET` is set** (verified live: `POST /api/v1/mp/admin/scheduler/dispatch-due` → `503 scheduler_disabled`).
 
-**Activate** (only needed if you offer future-scheduled bookings at launch)
-1. Set `SCHEDULER_SECRET` in Vercel and redeploy.
-2. Wire a cron (Vercel Cron or GitHub Action) to `POST /api/v1/mp/admin/scheduler/dispatch-due` every 1–2 min with header `X-Scheduler-Token: <SCHEDULER_SECRET>`.
-3. Verify: the authed POST returns `{"dispatched": N, ...}`; an invalid token → `401`.
+**Invocation is wired (no paid infra):** `.github/workflows/scheduler-dispatch.yml` runs every ~5 min (GitHub cron is best-effort, ~5-min minimum) and POSTs the endpoint with `X-Scheduler-Token`. It exits 0 (no-op) until configured, so it never spams failures.
+
+**Activate**
+1. Set `SCHEDULER_SECRET` in Vercel (project `panditji-express2`, Production) and redeploy.
+2. Store the **same value** as the GitHub Actions repo secret `SCHEDULER_TOKEN` (the `BACKEND_URL` repo variable is already set). The workflow then starts dispatching on its schedule; trigger it once via **Run workflow** to confirm.
+3. Verify: the authed POST returns `{"dispatched": N, "expired_swept": M, ...}`; an invalid token → `401`.
+4. **Tighter SLA (optional):** GitHub's ~5-min cadence is slower than the 60s offer TTL. For near-real-time recovery point an external minute-cron (e.g. cron-job.org) or a **Vercel Pro Cron** at the SAME endpoint with the same header — no code change. (Vercel **Hobby** cron is once-daily only, so it is not sufficient on its own.)
 
 **Rollback**
-- Unset `SCHEDULER_SECRET` in Vercel and redeploy → the endpoint returns to `503` and the cron is a no-op. Instant bookings and offer expiry are unaffected (they never used it).
+- Unset `SCHEDULER_SECRET` in Vercel and redeploy → the endpoint returns to `503` and the workflow is a no-op. Instant bookings are unaffected; offer expiry still works via the lazy read path.
 
 ---
 
@@ -97,7 +101,8 @@ _Operational companion to [`docs/integrations/PROVIDER-SETUP.md`](../integration
 
 ## 7. EAS build environment & signing (verify before building)
 
-- **Build profiles now pin `"environment": "production"`** on both `preview` and `production` in `customer-app/eas.json` and `pandit-app/eas.json`. The consolidated release **APK uses the `preview` profile** (installable, `buildType: apk`); pinning the environment guarantees it injects the **production** server-stored EAS env vars (the provider `EXPO_PUBLIC_*` keys), matching its inline `EXPO_PUBLIC_APP_ENV=production` + prod API base. **Create all `EXPO_PUBLIC_*` provider vars under the EAS `production` environment** so both the preview APK and the production AAB receive them.
+- **Build profiles pin `"environment": "production"`** across `preview`, `production`, and the **`production-apk`** profile (added for the public download build) in `customer-app/eas.json` and `pandit-app/eas.json`. The consolidated public download **APK uses the `production-apk` profile** (installable `buildType: apk`, `channel: production`, `autoIncrement`) — this is the default the `mobile-release.yml` native job builds; `preview` remains for internal APK testing. Pinning the environment guarantees the build injects the **production** server-stored EAS env vars (the provider `EXPO_PUBLIC_*` keys), matching its prod API base. **Create all `EXPO_PUBLIC_*` provider vars under the EAS `production` environment** so every APK/AAB profile receives them.
+- **CI credentials already configured (this PR):** the `BACKEND_URL` repo variable and the two OTA code-signing secrets (`EXPO_CODE_SIGNING_PRIVATE_KEY_CUSTOMER` / `_PARTNER`, uploaded from the offline key store, never printed) are set. **Still owner-set:** `EXPO_TOKEN` (generate at expo.dev → Access Tokens), `BACKEND_RELEASE_TOKEN` (= backend `RELEASE_REGISTRATION_TOKEN`), and `SCHEDULER_TOKEN` (= backend `SCHEDULER_SECRET`).
 - **Signing certificates:** the SHA-1 fingerprints in PROVIDER-SETUP.md §2 were extracted from the **shipped APK signing certs** and are authoritative for those binaries (customer `com.panditjiexpress.customer`, partner `com.panditjiexpress.partner`). Before registering the Android Maps key restriction, confirm EAS will sign the next build with the **same** keystore:
   ```
   bunx eas-cli credentials -p android   # run per app; compare the SHA-1 to §2
@@ -119,7 +124,7 @@ _Operational companion to [`docs/integrations/PROVIDER-SETUP.md`](../integration
 1. Apply DB migrations (done through `e9f2a1b3c4d7`).
 2. Razorpay (Test) → verify → 3. Google Maps → verify → 4. Push → verify → 5. Scheduler (only if scheduled bookings) → verify.
 6. Confirm `GEO_BACKEND` value (§6).
-7. Build both apps (user-triggered) with the `preview` profile once all `EXPO_PUBLIC_*` + google-services files are in the EAS `production` environment.
+7. Build both apps (user-triggered) with the `production-apk` profile once all `EXPO_PUBLIC_*` + google-services files are in the EAS `production` environment.
 8. Physical-device E2E (PROVIDER-SETUP.md §8) for every activated integration.
 9. **Last:** MSG91 + unset `PRELAUNCH_DEV_OTP`.
 
