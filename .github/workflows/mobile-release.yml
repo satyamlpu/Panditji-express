@@ -2,18 +2,27 @@ name: Mobile Release (OTA / Native)
 
 # Controlled, MANUAL release pipeline for the Customer & Partner apps.
 # Never triggers on push — a commit is never auto-published to production.
-#   kind=ota    → eas update to a channel (class-C JS/asset change)
-#   kind=native → eas build → verify → register as a DRAFT in the backend
-#                 (a human still runs the publish gate in the CRM)
+#   kind=ota    → eas update to a channel (class-C JS/asset change), code-signed
+#   kind=native → eas build (APK) → validate pkg-id + signing + checksum →
+#                 publish to a DRAFT GitHub Release (immutable versioned asset) →
+#                 register that durable URL as a DRAFT in the backend.
+#                 A human still runs the publish gate in the CRM, and publishes
+#                 the GitHub Release, before anything is publicly downloadable.
 #
-# Approval gate: the `production` job uses the `production-release` Environment,
-# which should require reviewers in repo settings. Concurrency prevents two
-# releases of the same app racing.
+# GitHub Releases is the PRIMARY APK host (public repo: free, durable, 2GB/asset,
+# no egress billing). No Supabase service-role key is needed for APK hosting.
 #
-# Required secrets/vars (configured in repo settings, never in the app or repo):
-#   secrets.EXPO_TOKEN            - Expo access token (OTA + build)
-#   secrets.BACKEND_ADMIN_TOKEN   - admin JWT for register-build (native only)
-#   vars.BACKEND_URL              - e.g. https://panditji-express2.vercel.app
+# Approval gate: production jobs use the `production-release` Environment, which
+# should require reviewers in repo settings. Concurrency prevents two releases of
+# the same app racing.
+#
+# Required secrets/vars (repo settings — never in the app, website, or repo):
+#   secrets.EXPO_TOKEN                              - Expo access token
+#   secrets.BACKEND_ADMIN_TOKEN                     - admin JWT for register-build
+#   secrets.EXPO_CODE_SIGNING_PRIVATE_KEY_CUSTOMER  - PEM, signs customer OTA
+#   secrets.EXPO_CODE_SIGNING_PRIVATE_KEY_PARTNER   - PEM, signs partner OTA
+#   vars.BACKEND_URL                                - e.g. https://panditji-express2.vercel.app
+#   (GITHUB_TOKEN is provided automatically; used only with contents: write)
 
 on:
   workflow_dispatch:
@@ -35,11 +44,11 @@ on:
         type: choice
         options: [preview, production]
       profile:
-        description: "Build profile (kind=native)"
+        description: "Build profile (kind=native) — production-apk is the installable public APK"
         required: false
-        default: preview
+        default: production-apk
         type: choice
-        options: [preview, production]
+        options: [preview, production-apk]
       message:
         description: "Release message / notes"
         required: false
@@ -49,9 +58,12 @@ concurrency:
   group: mobile-release-${{ inputs.app }}
   cancel-in-progress: false
 
+# Least privilege by default; only the native job may create a Release.
+permissions:
+  contents: read
+
 jobs:
-  # 1) Gate: the app must pass typecheck + the backend must be green before we
-  #    publish anything. (Full lint/test runs in ci.yml on the PR that merged.)
+  # 1) Gate: the app must typecheck before we publish anything.
   verify:
     name: Verify (${{ inputs.app }})
     runs-on: ubuntu-latest
@@ -66,7 +78,7 @@ jobs:
           npm ci
           npx tsc --noEmit
 
-  # 2a) OTA publish (class C) — approval-gated for the production channel.
+  # 2a) OTA publish (class C) — code-signed, approval-gated for production.
   ota:
     name: OTA update (${{ inputs.app }} → ${{ inputs.channel }})
     needs: verify
@@ -80,25 +92,35 @@ jobs:
           node-version: "20"
       - name: Install EAS CLI
         run: npm i -g eas-cli
-      - name: Publish OTA update
+      - name: Publish code-signed OTA update
         working-directory: ${{ inputs.app }}-app
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          CODE_SIGNING_KEY: ${{ inputs.app == 'customer' && secrets.EXPO_CODE_SIGNING_PRIVATE_KEY_CUSTOMER || secrets.EXPO_CODE_SIGNING_PRIVATE_KEY_PARTNER }}
         run: |
           test -n "$EXPO_TOKEN" || { echo "EXPO_TOKEN not set"; exit 1; }
+          test -n "$CODE_SIGNING_KEY" || { echo "code-signing private key not set"; exit 1; }
           npm ci
+          # Write the private key to a temp file only for the signing step.
+          KEYFILE="$(mktemp)"
+          printf '%s' "$CODE_SIGNING_KEY" > "$KEYFILE"
+          trap 'rm -f "$KEYFILE"' EXIT
           eas update --channel "${{ inputs.channel }}" \
+            --private-key-path "$KEYFILE" \
             --message "${{ inputs.message || format('release {0}', github.run_id) }}" \
             --non-interactive
 
-  # 2b) Native build (class D) — build, then register as a DRAFT only.
-  #     Publishing to the public /download listing stays a manual CRM action.
+  # 2b) Native build (class D) → GitHub Release (draft) → backend DRAFT.
   native:
     name: Native build (${{ inputs.app }} → ${{ inputs.profile }})
     needs: verify
     if: ${{ inputs.kind == 'native' }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.profile == 'production' && 'production-release' || 'preview' }}
+    environment: ${{ inputs.profile == 'production-apk' && 'production-release' || 'preview' }}
+    permissions:
+      contents: write # create a GitHub Release + upload the APK asset
+    env:
+      EXPECTED_PKG: ${{ inputs.app == 'customer' && 'com.panditjiexpress.customer' || 'com.panditjiexpress.partner' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -106,7 +128,7 @@ jobs:
           node-version: "20"
       - name: Install EAS CLI
         run: npm i -g eas-cli
-      - name: EAS build (wait for artifact)
+      - name: EAS build APK (wait for artifact)
         id: build
         working-directory: ${{ inputs.app }}-app
         env:
@@ -114,22 +136,53 @@ jobs:
         run: |
           test -n "$EXPO_TOKEN" || { echo "EXPO_TOKEN not set"; exit 1; }
           npm ci
-          # Build, wait, and capture the artifact URL as JSON.
           eas build -p android --profile "${{ inputs.profile }}" \
             --non-interactive --wait --json > build.json
-          echo "url=$(jq -r '.[0].artifacts.buildUrl // .[0].artifacts.applicationArchiveUrl' build.json)" >> "$GITHUB_OUTPUT"
+          echo "url=$(jq -r '.[0].artifacts.applicationArchiveUrl // .[0].artifacts.buildUrl' build.json)" >> "$GITHUB_OUTPUT"
           echo "version=$(jq -r '.[0].appVersion' build.json)" >> "$GITHUB_OUTPUT"
           echo "build_number=$(jq -r '.[0].appBuildVersion' build.json)" >> "$GITHUB_OUTPUT"
-      - name: Verify artifact + checksum
+      - name: Download + validate APK (package id, signing, checksum, size)
         id: verify
         working-directory: ${{ inputs.app }}-app
         run: |
           URL="${{ steps.build.outputs.url }}"
-          test -n "$URL" || { echo "No artifact URL — build not published"; exit 1; }
+          test -n "$URL" && test "$URL" != "null" || { echo "No artifact URL — build not published"; exit 1; }
           curl -fsSL "$URL" -o app.apk
+          BT="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+          test -n "$BT" || { echo "Android build-tools not found"; exit 1; }
+          # Package identifier validation
+          PKG="$("$BT/aapt" dump badging app.apk | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")"
+          echo "APK package: $PKG (expected: $EXPECTED_PKG)"
+          test "$PKG" = "$EXPECTED_PKG" || { echo "Package id mismatch"; exit 1; }
+          # Signing certificate validation (must be v2/v3 signed; log SHA-256)
+          "$BT/apksigner" verify --print-certs app.apk | tee signing.txt
+          grep -qiE "SHA-256 digest|Signer #1 certificate SHA-256" signing.txt || { echo "APK not signed"; exit 1; }
           echo "sha256=$(sha256sum app.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "size=$(stat -c%s app.apk)" >> "$GITHUB_OUTPUT"
-      - name: Register DRAFT release in backend
+      - name: Publish DRAFT GitHub Release + upload immutable APK asset
+        id: release
+        working-directory: ${{ inputs.app }}-app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${{ steps.build.outputs.version }}"
+          BUILD="${{ steps.build.outputs.build_number }}"
+          TAG="${{ inputs.app }}-v${VER}+${BUILD}"
+          ASSET="panditji-${{ inputs.app }}-${VER}-${BUILD}.apk"
+          mv app.apk "$ASSET"
+          # Immutable, versioned destination; stays a DRAFT (not public) until the
+          # owner publishes it AND the CRM publish gate runs.
+          gh release create "$TAG" "$ASSET" \
+            --repo "${{ github.repository }}" \
+            --draft \
+            --title "${{ inputs.app }} ${VER} (build ${BUILD})" \
+            --notes "${{ inputs.message || format('Automated build {0}. SHA-256 {1}. Verified package {2}.', github.run_id, steps.verify.outputs.sha256, env.EXPECTED_PKG) }}" \
+            || gh release upload "$TAG" "$ASSET" --repo "${{ github.repository }}" --clobber
+          DL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${ASSET}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "download_url=$DL" >> "$GITHUB_OUTPUT"
+          echo "Draft release $TAG created; asset becomes public only when the release is published."
+      - name: Register DRAFT release in backend (durable GitHub URL)
         env:
           BACKEND_URL: ${{ vars.BACKEND_URL }}
           ADMIN_TOKEN: ${{ secrets.BACKEND_ADMIN_TOKEN }}
@@ -142,12 +195,14 @@ jobs:
           {
             "app_type": "${{ inputs.app }}",
             "platform": "android",
-            "channel": "${{ inputs.profile == 'production' && 'production' || 'beta' }}",
+            "channel": "${{ inputs.profile == 'production-apk' && 'production' || 'beta' }}",
             "version": "${{ steps.build.outputs.version }}",
             "build_number": ${{ steps.build.outputs.build_number }},
-            "download_url": "${{ steps.build.outputs.url }}",
+            "runtime_version": "${{ steps.build.outputs.version }}",
+            "download_url": "${{ steps.release.outputs.download_url }}",
             "checksum_sha256": "${{ steps.verify.outputs.sha256 }}",
-            "size_bytes": ${{ steps.verify.outputs.size }}
+            "size_bytes": ${{ steps.verify.outputs.size }},
+            "release_notes": "${{ inputs.message }}"
           }
           JSON
-          echo "Registered as DRAFT — publish from the CRM after smoke tests."
+          echo "Registered as DRAFT. Next (manual): publish the GitHub Release, then publish in the CRM after smoke tests."

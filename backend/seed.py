@@ -19,7 +19,7 @@ import sys
 
 from sqlalchemy import delete, select
 
-from app.core.config import settings
+from app.core.config import _KNOWN_INSECURE_SEED_ADMIN_PASSWORDS, settings
 from app.core.constants import AdminStatus, ContentStatus, Role
 from app.core.security import hash_password
 from app.db.base import utcnow
@@ -342,6 +342,18 @@ async def _seed() -> None:
             await s.execute(select(AdminUser).where(AdminUser.email == email))
         ).scalar_one_or_none()
         if existing is None:
+            # Never bootstrap a production admin with a known-public default
+            # password — that would create a guessable superuser account.
+            if (
+                settings.is_production
+                and settings.seed_admin_password in _KNOWN_INSECURE_SEED_ADMIN_PASSWORDS
+            ):
+                raise SystemExit(
+                    "Refusing to seed the admin account in production with a "
+                    "known-public default SEED_ADMIN_PASSWORD. Set a unique, "
+                    "strong SEED_ADMIN_PASSWORD and re-run, or create the admin "
+                    "via scripts/rotate_admin_password.py."
+                )
             s.add(
                 AdminUser(
                     email=email,

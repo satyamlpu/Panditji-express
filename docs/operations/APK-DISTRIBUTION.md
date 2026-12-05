@@ -10,68 +10,80 @@ A release-build RN/Expo APK for these apps is ~40–80 MB. We need **durable**,
 HTTPS, correctly-typed, large-file downloads with integrity verification and no
 silent overwrite.
 
-| Option | Durable? | Cost | Verdict |
+| Option | Durable? | Per-file / egress | Verdict |
 |---|---|---|---|
-| **EAS build artifact URL** | ❌ build artifacts are not a permanent public CDN | included | Fine as the *source* to fetch in CI; **not** the public download URL |
-| GitHub Release assets | ✅ | free (public repo) | Workable fallback; ties distribution to GitHub |
-| **Supabase Storage public bucket** | ✅ | see §4 | **Chosen** — same infra as media/KYC, versioned paths, public HTTPS URL |
+| EAS build artifact URL | ❌ temporary, not a public CDN | — | Fine as the *source* CI fetches; **never** the public download URL |
+| **GitHub Release assets** | ✅ | 2 GB/asset; **no egress billing** on a public repo | **Chosen (primary)** — free, durable, immutable tags, public HTTPS, no new service |
+| Supabase Storage (free) | ✅ | **50 MB/file cap** (< a universal APK); ~10 GB/mo egress | **Unsuitable** on the free plan — can't upload a >50 MB APK; egress ≈125–200 downloads/mo |
+| Cloudflare R2 | ✅ | 10 GB free, zero egress | Viable alternative, but **adds a service/account** — not needed while the repo is public |
 
-**Chosen: a dedicated public Supabase Storage bucket `app-releases`** (config
-`supabase_app_releases_bucket`, default `app-releases`), separate from the
-private KYC bucket and the images-only media bucket.
+**Chosen: GitHub Releases on the public repo `satyamlpu/Panditji-express`.** No
+Supabase Storage bucket and **no Supabase service-role key** are required for APK
+hosting. (The `supabase_app_releases_bucket` config remains only as an optional
+future backend; it is not used by this pipeline.)
 
 ## 2. Storage layout (versioned, never overwritten)
 
-```
-app-releases/<app_type>/<platform>/<version>-<build>/<app_type>-<version>-<build>.apk
-# e.g. app-releases/customer/android/1.2.0-12/customer-1.2.0-12.apk
-```
-
-- A new build always writes a **new path** (version+build in the path), so a
-  published artifact is immutable — a URL that worked keeps working.
-- `contentType: application/vnd.android.package-archive`.
-- Bucket is public-read; **writes are admin/service-role only**.
+- **Tag** (immutable, one per build): `<app>-v<version>+<build>`
+  — e.g. `customer-v1.2.0+12`, `partner-v1.0.0+3`.
+- **Asset**: `panditji-<app>-<version>-<build>.apk`.
+- **Public download URL** (immutable once the release is published):
+  `https://github.com/satyamlpu/Panditji-express/releases/download/<tag>/<asset>`.
+- A new build always creates a **new tag** → the artifact is immutable; a URL
+  that worked keeps working. The release is created as a **draft** (its assets
+  are not publicly downloadable) until it is deliberately published.
 
 ## 3. Pipeline (who verifies what)
 
-1. **CI** (`.github/workflows/mobile-release.yml`, native job) downloads the EAS
-   artifact, computes **SHA-256** and size, and (the build step itself) proves
-   package id + signing + versionCode. *Uploading the APK to the bucket is the
-   one credential-gated step* (needs the service-role key) — done in CI with a
-   repo secret, or by an admin.
-2. CI calls `POST /api/v1/admin/app-releases/register-build` with the resulting
-   **HTTPS** `download_url`, `checksum_sha256`, `size_bytes`, version/build,
-   runtime_version → stored as a **draft**.
-3. An admin smoke-tests, then **publishes** (`/publish`). Publish refuses a
-   release with no URL (`no_artifact`) or a non-HTTPS URL (`insecure_url`), so a
-   dead/insecure link can never go live.
-4. The website `/download*` routes + the in-app policy resolve to the published
-   build automatically (no redeploy). Rollback re-points to a prior build and
-   archives newer ones.
+`.github/workflows/mobile-release.yml`, `kind=native` job
+(`production-apk` profile → installable APK, `contents: write` only):
 
-So of the item-6 checklist: versioned storage (§2), SHA-256 (CI + stored field),
-package-id/signing/versionCode (CI build), size validation (`size_bytes ≥ 0`,
-schema), trusted HTTPS URL (publish guard), automated draft registration
-(`register-build`), controlled publication (publish gate) — **all covered**; the
-only credential-gated action is the actual upload (service-role key).
+1. **EAS build** the APK and download it.
+2. **Validate** (fail-closed): package identifier matches the expected
+   `com.panditjiexpress.customer` / `.partner` (`aapt dump badging`); the APK is
+   v2/v3 **signed** (`apksigner verify --print-certs`, SHA-256 logged); compute
+   **SHA-256** and **file size**.
+3. **Publish a DRAFT GitHub Release** with the versioned tag and upload the APK
+   asset (immutable destination).
+4. **Register a DRAFT** in the backend via
+   `POST /api/v1/admin/app-releases/register-build` with the durable GitHub URL,
+   `checksum_sha256`, `size_bytes`, `version`, `build_number`, `runtime_version`,
+   and release notes → stored `status=draft`, `is_active=false`.
+5. **Manual gates** (human): publish the GitHub Release (assets become public),
+   smoke-test, then **publish** in the CRM (`/publish`). Publish refuses a
+   release with no URL (`no_artifact`) or a non-HTTPS URL (`insecure_url`).
+6. The website `/download*` + the in-app policy resolve the published build
+   automatically (on-demand revalidation — no redeploy). Rollback re-points to a
+   prior build and archives newer ones.
 
-## 4. Limits & cost (verify before enabling)
+Item-6/P2 checklist — versioned tags (§2), separate customer/partner assets,
+immutable destinations, package-id + signing validation (CI, step 2), SHA-256 +
+size (step 2), release metadata/notes (step 4), automated draft registration
+(`register-build`), authorized publication (CRM publish gate), no temporary EAS
+URLs (durable GitHub URL registered), no Supabase service-role key — **all
+covered**.
 
-Supabase Storage (verify against the project's current plan):
-- Free tier: ~1 GB storage + a monthly egress allowance; per-file upload limits
-  apply. Two apps × a few retained versions × ~60 MB ≈ well under 1 GB; prune
-  archived versions if needed.
-- Egress scales with downloads — monitor it; front with a CDN only if egress
-  becomes material. **Do not purchase additional services without approval.**
-- If the plan can't reliably host both APKs, fall back to **GitHub Release
-  assets** (free for a public repo) with the same `download_url` contract — no
-  code change beyond where the URL points.
+## 4. Draft safety & integrity
+
+- A **draft** GitHub Release's assets are not anonymously downloadable, and the
+  backend row is `draft`/inactive — so the website never advertises it. The
+  predictable public URL only resolves once the release is published.
+- Unverified APKs are never auto-published: both the GitHub Release publish and
+  the CRM publish are deliberate manual actions.
+- Integrity: SHA-256 is computed in CI, stored, and shown on the download card;
+  HTTPS is enforced at publish; the EAS build fixes package id + signing.
 
 ## 5. Security
 
-- Public read, admin/service-role write only — no unauthorized replacement.
-- Never overwrite a published path (immutability).
-- Integrity: SHA-256 shown on the download card + stored; HTTPS enforced at
-  publish; the EAS build fixes package id + signing.
-- The service-role key lives only in CI/backend secrets — never in the app,
-  the CRM frontend, or the repo.
+- `GITHUB_TOKEN` is used only inside CI with `contents: write`; it is **never**
+  exposed to the mobile apps or the website frontend.
+- No Supabase service-role key is needed for APK hosting.
+- Immutability: a published tag/asset is never overwritten.
+
+## 6. Cost
+
+Public-repo GitHub Releases: free, no storage or egress billing for release-asset
+downloads. **Do not purchase additional services without approval.** If the repo
+were ever made private (release downloads would then require auth), fall back to
+Cloudflare R2 (10 GB free, zero egress) with the same `download_url` contract —
+no code change beyond where the URL points.

@@ -27,7 +27,7 @@ OWASP-oriented, read-only. No exploitation, no external scans, no secret values 
 | S9 | LOW | Config | **`debug` defaults True, independent of `app_env`** (`config.py:27`); 500 handler leaks `str(exc)` when debug (`errors.py:105`); `validate_runtime` doesn't force it off in prod. | Info leak if misconfigured | Force `debug=False` when `is_production`. | Prod config → 500 returns generic body. |
 
 ## Secret management (no leaks found)
-`backend/.env` and `frontend/.env.local` are present but contain **dev placeholders only** (e.g., `JWT_SECRET=change-me-in-production`), matching `.env.example`; `.env` is gitignored in both. No real/production secrets in the tree or source (source "secrets" are dev fallbacks in `config.py`). **The default seed-admin password `Admin!Pandit123` (`config.py:59`) must be changed for any deployment.**
+`backend/.env` and `frontend/.env.local` are present but contain **dev placeholders only** (e.g., `JWT_SECRET=change-me-in-production`), matching `.env.example`; `.env` is gitignored in both. No real/production secrets in the tree or source (source "secrets" are dev fallbacks in `config.py`). **The default seed-admin password `change-me-seed-admin-password` (`config.py:59`) must be changed for any deployment.**
 
 ## Dependency vulnerabilities — NOT VERIFIED
 No `npm audit`/`pip-audit` run (read-only scope). Static view: backend pins look current (fastapi ≥0.118, sqlalchemy ≥2.0.43, pyjwt ≥2.10, argon2-cffi); frontend current (next ^15.5.28, react 19, zod ^3.24, marked ^14.1.4). Run both audits in CI as a follow-up.

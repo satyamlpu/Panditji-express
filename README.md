@@ -84,7 +84,7 @@ uvicorn app.main:app --port 8099 --reload
 
 Swagger: http://localhost:8099/docs · Tests: `pytest` · Lint: `ruff check .`
 
-Default admin (change it): `admin@panditjiexpress.in` / `Admin!Pandit123`
+Default admin (change it): `admin@panditjiexpress.in` / `change-me-seed-admin-password`
 
 > Port note: 8099 is used so it does not clash with FlowDesk (8077). Keep the
 > frontend's `BACKEND_URL` in sync.

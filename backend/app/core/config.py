@@ -19,10 +19,16 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _INSECURE_JWT_SECRET = "change-me-in-production"
 _INSECURE_WEBHOOK_SECRET = "dev-mock-payment-secret"
 _INSECURE_REVALIDATE_SECRET = "change-me-revalidate-secret"
-# Public default admin password (from seed.py). Not a boot-blocker — it only
-# affects seeding, and the live admin row may already differ — but a known-public
-# default in production is a serious risk, so we warn loudly to get it rotated.
-_DEFAULT_SEED_ADMIN_PASSWORD = "Admin!Pandit123"
+# Public default admin password placeholder (from seed.py). Not a boot-blocker —
+# it only affects seeding, and the live admin row may already differ — but a
+# known-public default in production is a serious risk, so we warn loudly and the
+# bootstrap (seed.py) refuses to create an admin with it in production.
+# `_KNOWN_INSECURE_SEED_ADMIN_PASSWORDS` also carries historically-published
+# values, so an environment still set to an old leaked default is still caught.
+_DEFAULT_SEED_ADMIN_PASSWORD = "change-me-seed-admin-password"
+_KNOWN_INSECURE_SEED_ADMIN_PASSWORDS = frozenset(
+    {_DEFAULT_SEED_ADMIN_PASSWORD, "Admin!Pandit123"}
+)
 
 
 class Settings(BaseSettings):
@@ -385,12 +391,15 @@ class Settings(BaseSettings):
                 + ". Set each to a real, unique value."
             )
         # A known-public default admin password in production is a serious risk.
-        # Not fatal (it only governs seeding, and the live row may already differ),
-        # so warn rather than refuse — rotate via POST /api/v1/auth/change-password
-        # and set a non-default SEED_ADMIN_PASSWORD.
-        if self.seed_admin_password == _DEFAULT_SEED_ADMIN_PASSWORD:
+        # Not fatal at boot (it only governs seeding, and the live row may already
+        # differ — making it fatal could take down a running prod whose env still
+        # carries the default), so warn rather than refuse. The bootstrap itself
+        # (seed.py) hard-refuses to create an admin with it in production. Rotate
+        # via scripts/rotate_admin_password.py or POST /api/v1/auth/change-password
+        # and set a unique SEED_ADMIN_PASSWORD.
+        if self.seed_admin_password in _KNOWN_INSECURE_SEED_ADMIN_PASSWORDS:
             logging.getLogger("panditji.config").warning(
-                "SEED_ADMIN_PASSWORD is the public default — rotate the admin "
+                "SEED_ADMIN_PASSWORD is a known-public default — rotate the admin "
                 "password and set a unique SEED_ADMIN_PASSWORD."
             )
         # KYC files on a local/ephemeral filesystem are lost on every serverless
