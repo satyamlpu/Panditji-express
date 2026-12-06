@@ -1,10 +1,41 @@
 import QRCode from "qrcode";
-import { Smartphone, Apple, Download } from "lucide-react";
+import { Smartphone, Apple, Download, FlaskConical } from "lucide-react";
 import { buttonClasses } from "@/components/ui/button";
 import type { AppReleasePublic } from "@/lib/serverApi";
 
 export type AppType = "customer" | "partner";
 export type Platform = "android" | "ios";
+
+/** Pre-launch flag: these are beta / testing builds, not a public GA launch.
+ *  While true, the download cards carry a clear "Beta — testing version" label.
+ *  Flip to `false` at commercial launch (single-line change); the APK links
+ *  themselves are always CRM-driven and are unaffected by this flag. */
+export const DOWNLOAD_BETA = true;
+
+/** Clear, prominent "this is a test build" banner shown on each app card. */
+function BetaBanner() {
+  return (
+    <div
+      className="mt-3 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900"
+      role="note"
+    >
+      <FlaskConical size={14} className="shrink-0" />
+      <span>
+        Beta — testing version. These are pre-launch builds for early testing and
+        may change before the public launch.
+      </span>
+    </div>
+  );
+}
+
+/** Small inline "BETA" pill shown beside a testing build's version line. */
+function BetaPill() {
+  return (
+    <span className="ml-1 inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-900">
+      Beta
+    </span>
+  );
+}
 
 /** Server-side QR SVG for a (trusted, server-known) download URL. Returns null
  *  if generation fails, so a bad URL never breaks the page. */
@@ -134,6 +165,7 @@ export async function PlatformBlock({
                 <p className="mt-1 text-center text-xs text-muted">
                   v{r.version}
                   {r.build_number != null ? ` (build ${r.build_number})` : ""}
+                  {DOWNLOAD_BETA && apk ? <BetaPill /> : null}
                   {size ? ` · ${size}` : ""}
                   {r.min_android ? ` · Android ${r.min_android}+` : ""}
                   {apk && r.checksum_sha256 ? " · SHA-256 verified" : ""}
@@ -179,6 +211,7 @@ export function AppCard({
     <div className="rounded-2xl border border-line bg-surface p-6 shadow-sm">
       <h2 className="font-display text-xl font-bold text-ink">{title}</h2>
       <p className="mt-1 text-sm text-muted">{blurb}</p>
+      {DOWNLOAD_BETA && <BetaBanner />}
       <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <PlatformBlock releases={releases} app={app} platform="android" />
         <PlatformBlock releases={releases} app={app} platform="ios" />
