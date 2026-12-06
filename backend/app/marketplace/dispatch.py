@@ -46,7 +46,20 @@ from app.services.audit import audit
 
 OFFER_TTL_SECONDS = 60
 MAX_DISPATCH_ATTEMPTS = 5
-HEARTBEAT_FRESH_SECONDS = 120
+# Heartbeat freshness window — "is this partner live right now".
+#
+# A partner stays discoverable and dispatchable only while their app has sent a
+# heartbeat within this window. Mobile clients heartbeat from the foreground
+# only (dashboard poll + availability/booking calls); Android Doze, a
+# backgrounded app, a cold start or a brief network gap can each pause
+# heartbeats for a minute or more. At 120s a genuinely approved+online partner
+# silently dropped out of discovery and dispatch after just two minutes — the
+# production cause of "no Pandits shown" (both live partners were online with
+# 5-9 min-old heartbeats, so the 120s gate excluded everyone). 300s (5 min)
+# tolerates normal mobile-lifecycle gaps while still excluding partners who
+# have truly gone away. This is a liveness *tolerance*, not a bypass of the
+# approved / online eligibility rules, which still apply in full.
+HEARTBEAT_FRESH_SECONDS = 300
 
 
 def _now() -> datetime:

@@ -952,3 +952,30 @@ class CoverageOut(BaseModel):
     lng: float
     covered: bool
     areas: list[ServiceAreaOut]
+
+
+# ── Discovery diagnostics (ops observability) ────────────────────────────────
+class PartnerDiscoveryDiagnostic(BaseModel):
+    """Why one partner is or isn't visible to customer discovery / dispatch."""
+
+    id: str
+    name: str
+    city: str | None = None
+    status: str
+    availability: str
+    has_base_location: bool
+    service_radius_km: float
+    capability_count: int
+    last_heartbeat: datetime | None = None
+    heartbeat_age_seconds: int | None = None
+    heartbeat_fresh: bool
+    discoverable: bool
+    exclusion_reasons: list[str]
+
+
+class PartnerDiscoveryDiagnosticsOut(BaseModel):
+    heartbeat_fresh_seconds: int
+    generated_at: datetime
+    total: int
+    discoverable_count: int
+    partners: list[PartnerDiscoveryDiagnostic]
