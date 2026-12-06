@@ -73,8 +73,11 @@ export default function Dashboard() {
     }
   }, []);
 
-  // Poll the dashboard every 3s; tick once a second to re-render offer countdowns.
-  usePolling(refresh, 3000);
+  // Poll the dashboard every 8s (each refresh does up to 3 serial cross-region
+  // calls, so 3s overlapped badly on a slow/cold backend); the 1s tick is a
+  // local re-render for offer countdowns only — no network. 8s keeps the
+  // server-side heartbeat refreshed well within its 300s liveness window.
+  usePolling(refresh, 8000);
   usePolling(() => setTick((n) => n + 1), 1000);
 
   // Vibration + haptics + sound-seam the moment a new offer arrives.

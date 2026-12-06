@@ -5,9 +5,11 @@ export interface FocusResource<T> {
   /** Loaded value, or null while the first load is in flight. */
   data: T | null;
   /**
-   * True when the most recent load failed. With `fallback` set the data is still
-   * populated with it, so a screen can distinguish a genuine error (offer retry)
-   * from a legitimately empty result (show an empty state).
+   * True when the most recent load failed. On failure, already-loaded `data` is
+   * kept (never wiped), so a screen can show a non-destructive retry affordance
+   * over the last good content. `data` is only seeded from `fallback` when the
+   * very first load fails (nothing to show yet) — that is the only case a screen
+   * should escalate to a full-screen error.
    */
   error: boolean;
   /** Re-run the fetcher (used by pull-to-refresh). */
@@ -47,7 +49,16 @@ export function useFocusResource<T>(
     } catch {
       if (isActive()) {
         setError(true);
-        if (fallbackRef.current !== undefined) setData(fallbackRef.current);
+        // Do NOT wipe already-loaded data on a transient refetch failure (e.g.
+        // a tab re-focus hitting a slow/cold backend). Overwriting a populated
+        // list with the fallback `[]` is what flipped a good screen to a
+        // full-screen "Something went wrong". Only seed the fallback when there
+        // is genuinely nothing shown yet (the first load failed).
+        setData((prev) =>
+          prev === null && fallbackRef.current !== undefined
+            ? (fallbackRef.current as T)
+            : prev,
+        );
       }
     }
   }, []);

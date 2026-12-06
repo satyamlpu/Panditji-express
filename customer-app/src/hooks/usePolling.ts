@@ -1,13 +1,25 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Run `callback` immediately and then every `intervalMs` while `enabled`.
+ * Run `callback` immediately and then repeatedly while `enabled`, leaving
+ * `intervalMs` between the *end* of one run and the start of the next.
  *
- * Centralizes the `setInterval` + cleanup pattern the live-tracking screens
- * repeated. The latest callback is always used without re-arming the timer, so
- * the interval is stable across renders.
+ * Self-scheduling (recursive `setTimeout`), not a fixed `setInterval`: the next
+ * run is armed only after the current one settles. A `setInterval` fires on a
+ * fixed clock regardless of whether the previous async cycle finished, so when
+ * a cycle takes longer than the interval — common for a request to a slow or
+ * cold far-away backend — cycles overlap and in-flight requests pile into a
+ * storm (the cause of "extremely slow" + repeated network errors during normal
+ * use). Awaiting each cycle before rescheduling removes that overlap entirely.
+ *
+ * The latest callback is always used without re-arming the timer, so the loop
+ * is stable across renders. The callback may be sync or async.
  */
-export function usePolling(callback: () => void, intervalMs: number, enabled = true): void {
+export function usePolling(
+  callback: () => void | Promise<void>,
+  intervalMs: number,
+  enabled = true,
+): void {
   const saved = useRef(callback);
   useEffect(() => {
     saved.current = callback;
@@ -15,8 +27,21 @@ export function usePolling(callback: () => void, intervalMs: number, enabled = t
 
   useEffect(() => {
     if (!enabled) return;
-    saved.current();
-    const id = setInterval(() => saved.current(), intervalMs);
-    return () => clearInterval(id);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const tick = async () => {
+      try {
+        await saved.current();
+      } finally {
+        if (!cancelled) timer = setTimeout(tick, intervalMs);
+      }
+    };
+
+    void tick();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [intervalMs, enabled]);
 }
