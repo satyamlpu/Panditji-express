@@ -69,13 +69,15 @@ jobs:
   verify:
     name: Verify (${{ inputs.app }})
     runs-on: ubuntu-latest
+    env:
+      APP_DIR: ${{ inputs.app == 'customer' && 'customer-app' || 'pandit-app' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
       - name: Typecheck app
-        working-directory: ${{ inputs.app }}-app
+        working-directory: ${{ env.APP_DIR }}
         run: |
           npm ci
           npx tsc --noEmit
@@ -87,6 +89,8 @@ jobs:
     if: ${{ inputs.kind == 'ota' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.channel == 'production' && 'production-release' || 'preview' }}
+    env:
+      APP_DIR: ${{ inputs.app == 'customer' && 'customer-app' || 'pandit-app' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -95,7 +99,7 @@ jobs:
       - name: Install EAS CLI
         run: npm i -g eas-cli
       - name: Publish code-signed OTA update
-        working-directory: ${{ inputs.app }}-app
+        working-directory: ${{ env.APP_DIR }}
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           CODE_SIGNING_KEY: ${{ inputs.app == 'customer' && secrets.EXPO_CODE_SIGNING_PRIVATE_KEY_CUSTOMER || secrets.EXPO_CODE_SIGNING_PRIVATE_KEY_PARTNER }}
@@ -122,6 +126,7 @@ jobs:
     permissions:
       contents: write # create a GitHub Release + upload the APK asset
     env:
+      APP_DIR: ${{ inputs.app == 'customer' && 'customer-app' || 'pandit-app' }}
       EXPECTED_PKG: ${{ inputs.app == 'customer' && 'com.panditjiexpress.customer' || 'com.panditjiexpress.partner' }}
     steps:
       - uses: actions/checkout@v4
@@ -132,7 +137,7 @@ jobs:
         run: npm i -g eas-cli
       - name: EAS build APK (wait for artifact)
         id: build
-        working-directory: ${{ inputs.app }}-app
+        working-directory: ${{ env.APP_DIR }}
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
@@ -145,7 +150,7 @@ jobs:
           echo "build_number=$(jq -r '.[0].appBuildVersion' build.json)" >> "$GITHUB_OUTPUT"
       - name: Download + validate APK (package id, signing, checksum, size)
         id: verify
-        working-directory: ${{ inputs.app }}-app
+        working-directory: ${{ env.APP_DIR }}
         run: |
           URL="${{ steps.build.outputs.url }}"
           test -n "$URL" && test "$URL" != "null" || { echo "No artifact URL — build not published"; exit 1; }
@@ -163,7 +168,7 @@ jobs:
           echo "size=$(stat -c%s app.apk)" >> "$GITHUB_OUTPUT"
       - name: Publish DRAFT GitHub Release + upload immutable APK asset
         id: release
-        working-directory: ${{ inputs.app }}-app
+        working-directory: ${{ env.APP_DIR }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -15,7 +15,7 @@
  * https://docs.expo.dev/versions/v58.0.0/sdk/notifications/ :
  *   • `setNotificationChannelAsync(channelId, { name, importance, sound,
  *     vibrationPattern, enableVibrate, lightColor, lockscreenVisibility })`
- *     — `importance: AndroidImportance.MAX` (heads-up), `sound: 'offer-alert.wav'`
+ *     — `importance: AndroidImportance.MAX` (heads-up), `sound: 'offer_alert.wav'`
  *     (base filename only; the file ships via the `expo-notifications` config
  *     plugin `sounds` array in app.json).
  *   • `setNotificationHandler({ handleNotification })` — foreground policy. We
@@ -41,7 +41,7 @@ export const OFFER_CHANNEL_ID = "booking-offers";
 
 // Bundled via the expo-notifications config plugin `sounds` array (base filename
 // only, per the SDK-58 docs).
-const OFFER_SOUND = "offer-alert.wav";
+const OFFER_SOUND = "offer_alert.wav";
 
 // Mirrors the in-app vibration feel from useOfferArrival: two firm buzzes.
 const OFFER_VIBRATION_PATTERN = [0, 450, 220, 450];

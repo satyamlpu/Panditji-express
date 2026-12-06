@@ -60,7 +60,7 @@
         "expo-notifications",
         {
           "sounds": [
-            "./assets/sounds/offer-alert.wav"
+            "./assets/sounds/offer_alert.wav"
           ]
         }
       ]
