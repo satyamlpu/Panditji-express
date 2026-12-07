@@ -4,6 +4,7 @@ import { ScrollView, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../../lib/api";
+import { setIntendedOnline } from "../../lib/presenceStore";
 import { useI18n } from "../../lib/i18n";
 import { usePolling } from "../../hooks";
 import { ProtectedActivity, useActivityLock } from "../../lib/updates";
@@ -56,6 +57,11 @@ export default function Dashboard() {
         return;
       }
       setMe(p);
+      // Keep presence intent in sync with the authoritative server status. The
+      // app-level PresenceProvider owns the heartbeat cadence now, so the
+      // dashboard no longer pings liveness itself (heartbeat is decoupled from
+      // this poll and from the focused screen).
+      setIntendedOnline(p.availability === "online");
 
       const bookings = await bookingsService.list();
       setAll(bookings);
@@ -66,17 +72,17 @@ export default function Dashboard() {
         setOffers(await offersService.list());
       } else {
         setOffers([]);
-        if (p.availability === "online") await partnerService.heartbeat();
       }
     } catch {
       /* keep last good state; a 401 bounces to login */
     }
   }, []);
 
-  // Poll the dashboard every 8s (each refresh does up to 3 serial cross-region
-  // calls, so 3s overlapped badly on a slow/cold backend); the 1s tick is a
-  // local re-render for offer countdowns only — no network. 8s keeps the
-  // server-side heartbeat refreshed well within its 300s liveness window.
+  // Poll the dashboard every 8s to refresh bookings/offers (each refresh does up
+  // to 3 serial cross-region calls, so 3s overlapped badly on a slow/cold
+  // backend); the 1s tick is a local re-render for offer countdowns only — no
+  // network. Liveness heartbeat is NOT driven from here anymore — PresenceProvider
+  // owns it app-wide, decoupled from this screen.
   usePolling(refresh, 8000);
   usePolling(() => setTick((n) => n + 1), 1000);
 

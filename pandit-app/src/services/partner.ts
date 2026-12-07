@@ -1,4 +1,5 @@
 import { api } from "../lib/api";
+import { setIntendedOnline } from "../lib/presenceStore";
 import type { Booking, Offer, Pandit } from "../types";
 import { ENDPOINTS } from "./endpoints";
 
@@ -25,6 +26,9 @@ export const partnerService = {
   },
 
   setAvailability(availability: "online" | "offline") {
+    // Record the partner's explicit intent so the app-level PresenceProvider
+    // heartbeats (or stops) immediately, without waiting for a screen to poll.
+    setIntendedOnline(availability === "online");
     return api.patch<Pandit>(ENDPOINTS.partner.availability, { availability });
   },
 
