@@ -15,51 +15,62 @@ export interface Resource<T> {
  * Load a value once when the screen mounts.
  *
  * Replaces the hand-rolled `useState + useEffect + load + error` boilerplate
- * that every detail/form screen repeated. The in-flight result is dropped if
- * the component unmounts first, so there is no "set state after unmount" leak.
+ * that every detail/form screen repeated. The fetcher receives an `AbortSignal`
+ * that fires on unmount, so an in-flight request is cancelled (and its result
+ * dropped) rather than setting state after the component is gone. A monotonic
+ * load id guards against a slow first load overwriting a newer `reload()`.
  *
  * `onLoad` (optional) runs after each successful load — used to seed editable
  * form fields from the fetched value. Both callbacks are read through refs so
  * the mount effect never needs them in its dependency list.
  */
-export function useResource<T>(fetcher: () => Promise<T>, onLoad?: (data: T) => void): Resource<T> {
+export function useResource<T>(
+  fetcher: (signal: AbortSignal) => Promise<T>,
+  onLoad?: (data: T) => void,
+): Resource<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState(false);
   const fetcherRef = useRef(fetcher);
   const onLoadRef = useRef(onLoad);
+  const seqRef = useRef(0);
   useEffect(() => {
     fetcherRef.current = fetcher;
     onLoadRef.current = onLoad;
   });
 
-  const reload = useCallback(async () => {
-    setError(false);
-    try {
-      const d = await fetcherRef.current();
-      setData(d);
-      onLoadRef.current?.(d);
-    } catch {
-      setError(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
+  const run = useCallback((signal: AbortSignal, isActive: () => boolean) => {
+    const myId = ++seqRef.current;
+    const isCurrent = () => isActive() && myId === seqRef.current;
+    return (async () => {
       try {
-        const d = await fetcherRef.current();
-        if (active) {
+        const d = await fetcherRef.current(signal);
+        if (isCurrent()) {
           setData(d);
+          setError(false);
           onLoadRef.current?.(d);
         }
       } catch {
-        if (active) setError(true);
+        if (signal.aborted || !isCurrent()) return;
+        setError(true);
       }
     })();
+  }, []);
+
+  const reload = useCallback(async () => {
+    setError(false);
+    const controller = new AbortController();
+    await run(controller.signal, () => true);
+  }, [run]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    void run(controller.signal, () => active);
     return () => {
       active = false;
+      controller.abort();
     };
-  }, []);
+  }, [run]);
 
   return { data, error, reload, setData };
 }

@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { api, type RequestOpts } from "../lib/api";
 import type { BookingDetail, BookingEvent, BookingSummary, Tracking } from "../types";
 import { ENDPOINTS } from "./endpoints";
 
@@ -15,8 +15,8 @@ export interface CreateBookingInput {
 
 /** Customer booking lifecycle: browse, create, track, pay, review, cancel. */
 export const bookingsService = {
-  list() {
-    return api.get<BookingSummary[]>(ENDPOINTS.bookings.list);
+  list(opts?: RequestOpts) {
+    return api.get<BookingSummary[]>(ENDPOINTS.bookings.list, opts);
   },
 
   get(id: string) {

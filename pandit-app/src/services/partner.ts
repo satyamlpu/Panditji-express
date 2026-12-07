@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { api, type RequestOpts } from "../lib/api";
 import { setIntendedOnline } from "../lib/presenceStore";
 import type { Booking, Offer, Pandit } from "../types";
 import { ENDPOINTS } from "./endpoints";
@@ -17,8 +17,8 @@ export interface OnboardInput {
 
 /** Panditji profile, availability and onboarding. */
 export const partnerService = {
-  profile() {
-    return api.get<Pandit>(ENDPOINTS.partner.profile);
+  profile(opts?: RequestOpts) {
+    return api.get<Pandit>(ENDPOINTS.partner.profile, opts);
   },
 
   onboard(input: OnboardInput) {
@@ -85,8 +85,8 @@ export const geoService = {
 
 /** Bookings the Panditji is assigned to, and their lifecycle transitions. */
 export const bookingsService = {
-  list() {
-    return api.get<Booking[]>(ENDPOINTS.partner.bookings);
+  list(opts?: RequestOpts) {
+    return api.get<Booking[]>(ENDPOINTS.partner.bookings, opts);
   },
 
   /** Advance a booking to the next lifecycle status. Never auto-retried. */
@@ -106,8 +106,8 @@ export const bookingsService = {
 
 /** Incoming booking requests (offers) and accept/reject responses. */
 export const offersService = {
-  list() {
-    return api.get<Offer[]>(ENDPOINTS.partner.offers);
+  list(opts?: RequestOpts) {
+    return api.get<Offer[]>(ENDPOINTS.partner.offers, opts);
   },
 
   /** Respond to an offer. Never auto-retried — a resend could double-accept. */

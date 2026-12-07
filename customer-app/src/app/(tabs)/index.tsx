@@ -4,7 +4,7 @@ import { RefreshControl, ScrollView, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CATEGORIES, pujaImage } from "../../lib/catalog";
-import { addressLabel } from "../../lib/location";
+import { addressLabel, getCurrentCoord, type Coord } from "../../lib/location";
 import { useFocusResource, useRefresh } from "../../hooks";
 import { addressesService, bookingsService, discoveryService } from "../../services";
 import type { Address, BookingSummary, NearbyPandit, Service } from "../../types";
@@ -59,21 +59,28 @@ export default function Home() {
   // location (their first saved address), live nearby availability around it,
   // and the current active booking.
   const { data, error, reload } = useFocusResource<HomeData>(
-    async () => {
+    async (signal) => {
       const [services, addresses] = await Promise.all([
-        discoveryService.listServices(),
-        addressesService.list().catch(() => [] as Address[]),
+        discoveryService.listServices({ signal }),
+        addressesService.list({ signal }).catch(() => [] as Address[]),
       ]);
       const address: Address | null = addresses[0] ?? null;
+      // Where to search for "near you": the customer's first saved address if
+      // they have one; otherwise their real device location (GPS). We never
+      // query around a made-up point — if there is no address and GPS is
+      // unavailable/denied, the nearby section simply stays empty.
+      let coord: Coord | null = address ? { lat: address.lat, lng: address.lng } : null;
+      if (!coord && services[0]) {
+        const loc = await getCurrentCoord();
+        if (loc.ok) coord = loc.coord;
+      }
       const [pandits, bookings] = await Promise.all([
-        // Only query "near you" when we have a real address to search around —
-        // never a made-up location.
-        services[0] && address
+        services[0] && coord
           ? discoveryService
-              .nearbyPandits(services[0].slug, address.lat, address.lng)
+              .nearbyPandits(services[0].slug, coord.lat, coord.lng, { signal })
               .catch(() => [] as NearbyPandit[])
           : Promise.resolve<NearbyPandit[]>([]),
-        bookingsService.list().catch(() => [] as BookingSummary[]),
+        bookingsService.list({ signal }).catch(() => [] as BookingSummary[]),
       ]);
       const upcoming = bookings.find((x) => ACTIVE.includes(x.status)) ?? null;
       return { services, pandits, upcoming, address };

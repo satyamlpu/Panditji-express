@@ -49,9 +49,10 @@ export default function Dashboard() {
   // update prompt while the partner is deciding (countdowns are running).
   useActivityLock(ProtectedActivity.Offer, offers.length > 0);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
-      const p = await partnerService.profile();
+      const p = await partnerService.profile({ signal });
+      if (signal?.aborted) return; // screen left mid-poll — don't act on it
       if (p.status !== "approved") {
         router.replace("/onboard");
         return;
@@ -63,18 +64,21 @@ export default function Dashboard() {
       // this poll and from the focused screen).
       setIntendedOnline(p.availability === "online");
 
-      const bookings = await bookingsService.list();
+      const bookings = await bookingsService.list({ signal });
+      if (signal?.aborted) return;
       setAll(bookings);
       const act = bookings.find((b) => ACTIVE_STATES.includes(b.status)) ?? null;
       setActive(act);
 
       if (p.availability === "online" && !act) {
-        setOffers(await offersService.list());
+        const live = await offersService.list({ signal });
+        if (signal?.aborted) return;
+        setOffers(live);
       } else {
         setOffers([]);
       }
     } catch {
-      /* keep last good state; a 401 bounces to login */
+      /* keep last good state; an abort is intentional, a 401 bounces to login */
     }
   }, []);
 
