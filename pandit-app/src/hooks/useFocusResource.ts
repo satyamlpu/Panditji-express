@@ -35,7 +35,15 @@ export function useFocusResource<T>(
       const d = await fetcherRef.current();
       if (isActive()) setData(d);
     } catch {
-      if (isActive() && fallbackRef.current !== undefined) setData(fallbackRef.current);
+      // Don't wipe already-loaded data on a transient refetch failure; only
+      // seed the fallback when there is nothing shown yet (first load failed).
+      if (isActive()) {
+        setData((prev) =>
+          prev === null && fallbackRef.current !== undefined
+            ? (fallbackRef.current as T)
+            : prev,
+        );
+      }
     }
   }, []);
 
