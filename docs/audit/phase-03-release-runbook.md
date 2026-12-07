@@ -132,12 +132,14 @@ PR #65 adds the `mp_refresh_token` table + `/api/v1/mp/auth/refresh`. The code
 one approval gate in the brief is applying this migration to production.
 
 ### 3.1 Pre-flight
-- Current prod head is `e9f2a1b3c4d7` (Phase-02). `b7c8d9e0f1a2`
-  (app-release-update-policy) is **also pending** on prod; applying head will
-  run **both** `b7c8d9e0f1a2` then `c7e1f2a3b4d5` (mp_refresh_token). Confirm
-  with `alembic current` against prod before proceeding, and review
-  `b7c8d9e0f1a2` if it should not yet ship.
-- Both migrations are additive + drift-safe (create-if-absent) and RLS-locked.
+- **Correction (2026-12-07):** an earlier draft of this runbook stated prod head
+  was `e9f2a1b3c4d7` and that `b7c8d9e0f1a2` was *also pending*. That was wrong.
+  Verified directly against prod (`alembic current` via the Supabase session
+  pooler): prod head was already `b7c8d9e0f1a2` (app-release-update-policy, which
+  shipped with the Phase-02 release). Applying head therefore runs a **single
+  step** — `c7e1f2a3b4d5` (mp_refresh_token) — not two.
+- `c7e1f2a3b4d5` is additive + drift-safe (create-if-absent) and RLS-locked
+  (owner-bypass; anon/authenticated revoked, guarded by `IF EXISTS pg_roles`).
 
 ### 3.2 Backup
 Supabase (ap-southeast-2). Take a fresh logical backup immediately before:
@@ -145,8 +147,13 @@ Supabase (ap-southeast-2). Take a fresh logical backup immediately before:
 pg_dump "$PROD_DATABASE_URL" --no-owner --format=custom -f pje_pre_mp_refresh_$(date +%Y%m%d%H%M).dump
 ```
 Confirmed-restorable rehearsal: restore the dump into a throwaway local PG and
-run `alembic current` + a smoke `pytest` before touching prod. (The schema
-half of this was rehearsed this session — see §3.4.)
+run `alembic current` + a smoke `pytest` before touching prod.
+
+**Done (2026-12-07):** fresh public-schema custom-format dump taken
+(`prod-public-pre-c7e1f2a3b4d5-20261207-123708.dump`, 126 KB, 249 objects incl.
+`alembic_version`) and restore-verified on an isolated PostgreSQL 17 + PostGIS
+cluster — 0 restore errors, 42 tables, 134 indexes, all 33 FKs re-validated with
+0 failures, real app rows intact (mp_booking=3, mp_pandit=2, admin_user=1).
 
 ### 3.3 Apply
 ```bash
@@ -157,6 +164,19 @@ Then merge PR #65 → Vercel auto-deploys the code that uses the new table.
 Verify: `POST /api/v1/mp/auth/otp/verify` now returns `refresh_token`;
 `POST /api/v1/mp/auth/refresh` rotates; a reused refresh token → 401.
 
+**Done (2026-12-07):** `c7e1f2a3b4d5` applied to prod (single step from
+`b7c8d9e0f1a2`); `alembic current` = `c7e1f2a3b4d5 (head)`. Table verified on
+prod: 8 columns, unique `ix_mp_refresh_token_jti`, composite
+`ix_mp_refresh_token_principal`, `ck_mp_refresh_token_kind`, RLS enabled, zero
+anon/authenticated grants. PR #65 merged → backend redeployed. Live-endpoint
+check: `/api/v1/mp/auth/refresh` + `/logout` are served and enforce the #65
+request schema (confirms the new code is live). A full live-token rotation on
+prod was **not** exercisable this session — the dev-OTP secrets are redacted in
+the Vercel env pull (and the prod OTP provider value is redacted), so no OTP
+login could be driven. Rotation/reuse/revoke/suspended/concurrent behaviour is
+instead proven by the 10 dedicated tests on the real app + DB and by an atomic
+compare-and-set race test on real PostgreSQL READ COMMITTED (see §3.4).
+
 ### 3.4 Rollback
 ```bash
 DATABASE_URL="$PROD_DATABASE_URL" alembic downgrade b7c8d9e0f1a2   # drops mp_refresh_token only
@@ -166,11 +186,24 @@ so rolling the code back to access-only is safe at any time. If the migration
 itself must be undone, the downgrade drops only the new table (no data loss to
 existing tables). Worst case, restore the §3.2 dump.
 
-**Verified this session (throwaway PostgreSQL 17):** upgrade creates the table
-(native `uuid` + `timestamptz`, unique `jti` index, composite principal index,
-CHECK on `principal_kind`, RLS enabled with no policies → owner-bypass only);
-downgrade drops it cleanly; re-upgrade succeeds (idempotent). 9 dedicated tests
-+ full suite (259 passed, 6 skipped) green.
+**Verified this session (throwaway PostgreSQL 17):** the **actual Alembic chain**
+(not hand-run SQL) was run from base → head on a PG-built database. Upgrade
+`b7c8d9e0f1a2 → c7e1f2a3b4d5` creates the table (native `uuid` + `timestamptz`,
+unique `jti` index, composite principal index, CHECK on `principal_kind`, RLS
+enabled with no policies → owner-bypass only, zero anon/authenticated grants); a
+marker row seeded in an existing table (`mp_customer`) survived the downgrade
+`c7e1f2a3b4d5 → b7c8d9e0f1a2` (which drops only `mp_refresh_token`) and the
+re-upgrade → record preservation + idempotency proven.
+
+Behavioural: 10 dedicated tests green (rotate, reuse→401, logout revoke,
+suspended customer/pandit blocked, row persisted/revoked, and a new
+**concurrent-refresh** test asserting two simultaneous refreshes of the same
+token yield exactly one 200 + one 401). Rotation was hardened to an **atomic
+compare-and-set** (`UPDATE ... SET revoked=true WHERE jti=:jti AND revoked=false`,
+proceed only if rowcount=1), and that atomicity was separately demonstrated on
+real PostgreSQL READ COMMITTED with two genuinely contending transactions (one
+rowcount=1, one rowcount=0) — so one presented refresh token can never mint two
+live sessions.
 
 ---
 
