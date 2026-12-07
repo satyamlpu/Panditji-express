@@ -5,9 +5,10 @@ Revises: d8e1a2b3c4f5
 Create Date: 2026-12-07 01:00:00.000000
 
 Purely additive and drift-safe. Adds the server-side owner-approval record
-(``approved_by_email`` / ``approved_at``) to ``ota_update``. Each column is
-added only if absent, so a re-run against a partially-migrated database is a
-no-op.
+(``approved_by_email`` / ``approved_at`` / ``approved_digest``) to
+``ota_update``. ``approved_digest`` binds an approval to the exact approved
+content so it can't be reused after a material edit. Each column is added only
+if absent, so a re-run against a partially-migrated database is a no-op.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ _TABLE = "ota_update"
 _COLUMNS: tuple[tuple[str, sa.Column], ...] = (
     ("approved_by_email", sa.Column("approved_by_email", sa.String(), nullable=True)),
     ("approved_at", sa.Column("approved_at", sa.DateTime(timezone=True), nullable=True)),
+    ("approved_digest", sa.Column("approved_digest", sa.String(), nullable=True)),
 )
 
 

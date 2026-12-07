@@ -13,6 +13,8 @@ protection:
 
 from __future__ import annotations
 
+import hashlib
+import json
 from functools import lru_cache
 from pathlib import Path
 
@@ -74,6 +76,33 @@ def require_verified_signature(row: OtaUpdate) -> None:
             code="bad_signature",
             status_code=409,
         )
+
+
+# Fields an owner approval is bound to. If ANY of these changes, the approval is
+# stale: it must be cleared on edit, and a mismatch at publish time is refused.
+def approval_digest(row: OtaUpdate) -> str:
+    """Stable SHA-256 over the exact content an approval covers — signed bytes,
+    target (app/platform/channel/runtime), kind and rollout. Binding approval to
+    this digest means approval can never be reused for changed content."""
+    payload = {
+        "app_type": row.app_type,
+        "platform": row.platform,
+        "channel": row.channel,
+        "runtime_version": row.runtime_version,
+        "kind": row.kind,
+        "rollout_percent": row.rollout_percent,
+        "manifest_body": row.manifest_body or "",
+        "manifest_signature": row.manifest_signature or "",
+        "directive_body": row.directive_body or "",
+        "directive_signature": row.directive_signature or "",
+    }
+    blob = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def approval_is_current(row: OtaUpdate) -> bool:
+    """True iff the row carries an owner approval that still matches its content."""
+    return bool(row.approved_at) and row.approved_digest == approval_digest(row)
 
 
 def is_owner(email: str | None) -> bool:

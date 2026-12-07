@@ -1,10 +1,12 @@
 # Phase 04 — Production Migration Safety Report (OTA)
 
 **Scope:** the additive schema changes introduced by the self-hosted OTA
-infrastructure — migrations `d8e1a2b3c4f5` (create `ota_update`) and
-`e1b2c3d4e5f6` (add owner-approval columns). This report is **prepare-only**: it
-documents the verification performed and the production procedure to be run
-**after explicit owner approval**. No production DDL has been executed.
+infrastructure — migrations `d8e1a2b3c4f5` (create `ota_update`),
+`e1b2c3d4e5f6` (owner-approval columns incl. `approved_digest`) and
+`f3c4d5e6a7b8` (RLS lockdown + Data-API revoke on `ota_update`). This report is
+**prepare-only**: it documents the verification performed and the production
+procedure to be run **after explicit owner approval**. No production DDL has
+been executed.
 
 > **Gate:** Production DDL requires separate owner approval (Phase 04 item 7).
 > The Mumbai migration remains prepare-only and is out of scope here.
@@ -16,12 +18,16 @@ documents the verification performed and the production procedure to be run
 | Migration | Revises | Effect | Reversible |
 |-----------|---------|--------|------------|
 | `d8e1a2b3c4f5` | `c7e1f2a3b4d5` | **CREATE TABLE** `ota_update` (+5 indexes, 1 unique constraint) | yes (`drop_table`) |
-| `e1b2c3d4e5f6` | `d8e1a2b3c4f5` | **ADD COLUMN** `approved_by_email`, `approved_at` on `ota_update` | yes (`drop_column`) |
+| `e1b2c3d4e5f6` | `d8e1a2b3c4f5` | **ADD COLUMN** `approved_by_email`, `approved_at`, `approved_digest` on `ota_update` | yes (`drop_column`) |
+| `f3c4d5e6a7b8` | `e1b2c3d4e5f6` | **ENABLE RLS** on `ota_update` + `REVOKE ALL` from `anon`/`authenticated` (Postgres only) | yes (`DISABLE RLS`) |
 
-Both are **purely additive**: no existing table, column, index, constraint,
-grant, or RLS policy is altered or dropped. The only table touched (`ota_update`)
-is **new** — it holds zero production rows before these migrations, so there is
-no data to preserve or back-fill within the changed objects.
+All three are **purely additive**: no existing table, column, index, constraint,
+grant, or RLS policy on any *other* table is altered or dropped. The only table
+touched (`ota_update`) is **new** — it holds zero production rows before these
+migrations, so there is no data to preserve or back-fill within the changed
+objects. `f3c4d5e6a7b8` only tightens access on the new table (owner-bypass RLS
++ revoke the Supabase Data-API roles), matching the `e7a1b2c3d4f5` /
+`e9f2a1b3c4d7` lockdown pattern.
 
 Column types reuse the project's portable set already proven on PostgreSQL in
 production (`GUID`, `String`, `Text`, `Boolean`, `Integer`, `DateTime(tz)`), so
@@ -39,22 +45,27 @@ is a no-op for objects already present — consistent with the existing
 
 | Check | Result | Evidence |
 |-------|--------|----------|
-| Single Alembic head after change | ✅ `e1b2c3d4e5f6` | `alembic heads` → one head |
+| Single Alembic head after change | ✅ `f3c4d5e6a7b8` | `alembic heads` → one head |
 | Full chain applies (SQLite) | ✅ | `alembic upgrade head` from base |
-| Both OTA migrations reverse cleanly | ✅ | `alembic downgrade -2` drops columns then table |
-| Full backend test suite | ✅ 291 passed / 6 skipped | `pytest -q` (SQLite) |
-| OTA server + admin suites | ✅ 31 passed | `test_ota_server.py`, `test_ota_admin.py` |
+| OTA migrations reverse cleanly | ✅ | `alembic downgrade` drops RLS → columns → table |
+| Full backend test suite (SQLite) | ✅ 300 passed / 6 skipped | `pytest -q` |
+| **Full backend suite on real PostgreSQL** | ✅ **300 passed** (0 skipped — PG-only concurrency tests ran) | isolated PG17 + PostGIS 3.6, UTF8/`template0` DB |
+| **Real PostgreSQL chain up→down→up** | ✅ | `alembic upgrade head` → `downgrade -2` → `upgrade head` on isolated PG; table+indexes created, dropped, recreated |
+| RLS enabled on `ota_update` (PG) | ✅ `relrowsecurity = t` | `pg_class` after `alembic upgrade head` |
+| `approved_digest` column present (PG) | ✅ | `information_schema.columns` |
+| OTA server + admin suites | ✅ 34 passed | `test_ota_server.py`, `test_ota_admin.py` |
 | Signature verification against embedded certs | ✅ | admin tests (cross-app mismatch rejected) |
 | Backend certs identical to app-embedded certs | ✅ | SHA-256 match: `customer.pem` `7c4da54e…`, `partner.pem` `7aa22144…` (the two apps' certs differ — cross-app isolation) |
-| **Real PostgreSQL chain** | ⏳ in CI | `.github/workflows/ci.yml` runs `alembic upgrade head` + single-head + `pytest` on **PostgreSQL 14/PostGIS, Python 3.14** |
+| CI parity | ✅ | `.github/workflows/ci.yml` runs the same `alembic upgrade head` + single-head + `pytest` on PostgreSQL + PostGIS, Python 3.14 |
 
-> **Note on local PG run:** a throwaway local PostgreSQL run of the chain was
-> attempted but is blocked by this host's bleeding-edge **Python 3.15** — the
-> SQLAlchemy 2.1 PostgreSQL dialect raises `TypeError` parsing the server
-> version string (`re` pattern on bytes) *before any DDL runs*. This is a host
-> interpreter issue, not a schema defect. The authoritative PostgreSQL
-> verification therefore runs in CI (Python 3.14 + real PG service), which must
-> be green before merge.
+> **Resolved — local PG now verified.** The earlier `TypeError` (SQLAlchemy
+> PostgreSQL dialect doing a `re` match on bytes before any DDL) was **not** a
+> Python-3.15 defect — its root cause was a `SQL_ASCII`-encoded database.
+> Creating the verification database as **UTF8 from `template0`**
+> (`createdb -E UTF8 --template=template0`) resolves it, matching the fix used
+> for the earlier refresh-token migration. The full chain and the entire test
+> suite now pass on a real isolated PostgreSQL locally (not only in CI, and not
+> only on SQLite).
 
 ---
 
@@ -74,13 +85,12 @@ not hold.
    cluster, run `alembic upgrade head`, then `pytest -q` against it. Confirm the
    `ota_update` table and indexes are created and the existing suite passes.
 5. **Verify complete chain** — `alembic history` shows
-   `c7e1f2a3b4d5 → d8e1a2b3c4f5 → e1b2c3d4e5f6` with a single head.
+   `c7e1f2a3b4d5 → d8e1a2b3c4f5 → e1b2c3d4e5f6 → f3c4d5e6a7b8` with a single head.
 6. **Apply** — `alembic upgrade head` against production.
-7. **Verify RLS + grants unchanged** — compare `pg_policies` and table grants
-   before/after; the OTA table is backend-internal (served via the API role
-   only). No public/anon grant is added. (A follow-up migration will add an RLS
-   policy restricting `ota_update` to the service role, matching the lockdown in
-   `e7a1b2c3d4f5`; tracked as a PR-3 task.)
+7. **Verify RLS + grants** — `f3c4d5e6a7b8` enables RLS on `ota_update` and
+   revokes `anon`/`authenticated`. Confirm `relrowsecurity = t` for
+   `ota_update`, that `anon`/`authenticated` hold no grant on it, and that every
+   *other* table's `pg_policies` + grants are **unchanged** before/after.
 8. **Record preservation** — confirm all pre-existing tables' row counts are
    unchanged (additive migration touches none).
 9. **Backward compatibility** — confirm the running production build (APK
@@ -90,9 +100,9 @@ not hold.
 
 ## 4. Rollback
 
-- **Schema:** `alembic downgrade c7e1f2a3b4d5` drops the approval columns then
-  the `ota_update` table. Verified reversible on SQLite; will be re-verified on
-  the isolated PG restore (step 4) before production apply.
+- **Schema:** `alembic downgrade c7e1f2a3b4d5` disables RLS, drops the approval
+  columns, then the `ota_update` table. Verified reversible on both SQLite and
+  isolated PostgreSQL (up→down→up round-trip).
 - **Data:** none to restore — the table is new and backend-internal.
 - **Blast radius:** zero on existing features; the OTA endpoints simply return
   `204` / `404` with no table present (the serve path degrades to "no update").
@@ -102,6 +112,7 @@ not hold.
 - **OWNER approval** to execute production DDL (steps 1, 3, 6).
 - **OWNER credentials** for the production database identity check + backup.
 - `OTA_OWNER_EMAILS` must be set in the production environment **before** any
-  production OTA publish (publication is fail-closed without it).
-- RLS policy for `ota_update` (service-role only) to land as an additive
-  follow-up migration in the CI/distribution PR.
+  production OTA publish (publication is fail-closed without it). Set it to the
+  owner's admin login email(s), comma-separated — the same account(s) used to
+  sign into the CRM; it is matched case-insensitively against the authenticated
+  admin's email server-side. Do **not** put non-admin addresses here.

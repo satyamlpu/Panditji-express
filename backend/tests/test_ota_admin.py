@@ -322,3 +322,97 @@ async def test_list_filters_by_channel(client, admin_token, ota_env):
 async def test_requires_admin_auth(client, ota_env):
     r = await client.get("/api/v1/admin/ota-updates")
     assert r.status_code == 401
+
+
+# --------------------------------------------------------------------------- #
+# Approval binding — a material edit invalidates approval                      #
+# --------------------------------------------------------------------------- #
+async def test_editing_rollout_after_approval_requires_reapproval(
+    client, admin_token, ota_env, monkeypatch
+):
+    monkeypatch.setattr(settings, "ota_owner_emails", ADMIN_EMAIL)
+    r = await _register(client, admin_token, ota_env["customer"], channel="production")
+    rid = r.json()["id"]
+    appr = await client.post(
+        f"/api/v1/admin/ota-updates/{rid}/approve", headers=_auth(admin_token)
+    )
+    assert appr.status_code == 200
+    # Change the rollout — part of the approved content → approval cleared.
+    patch = await client.patch(
+        f"/api/v1/admin/ota-updates/{rid}",
+        json={"rollout_percent": 25},
+        headers=_auth(admin_token),
+    )
+    assert patch.status_code == 200
+    assert patch.json()["approved_at"] is None
+    # Publish now blocked until re-approval.
+    pub = await client.post(
+        f"/api/v1/admin/ota-updates/{rid}/publish", headers=_auth(admin_token)
+    )
+    assert pub.status_code == 409
+    assert pub.json()["error"]["code"] == "approval_required"
+    # Re-approve → publish succeeds at the new rollout.
+    await client.post(f"/api/v1/admin/ota-updates/{rid}/approve", headers=_auth(admin_token))
+    pub2 = await client.post(
+        f"/api/v1/admin/ota-updates/{rid}/publish", headers=_auth(admin_token)
+    )
+    assert pub2.status_code == 200
+    assert pub2.json()["rollout_percent"] == 25
+
+
+async def test_stale_approval_digest_blocks_publish(client, admin_token, ota_env, monkeypatch):
+    """If approved content changes by any path that didn't clear approval, the
+    digest no longer matches and publish is refused (defense in depth)."""
+    import uuid as _uuid
+
+    from sqlalchemy import select
+
+    from app.models.ota_update import OtaUpdate
+    from tests.conftest import TestSession
+
+    monkeypatch.setattr(settings, "ota_owner_emails", ADMIN_EMAIL)
+    r = await _register(client, admin_token, ota_env["customer"], channel="production")
+    rid = r.json()["id"]
+    await client.post(f"/api/v1/admin/ota-updates/{rid}/approve", headers=_auth(admin_token))
+    # Mutate the row's rollout directly (bypassing the patch that would clear
+    # approval), keeping approval fields and the still-valid signature.
+    async with TestSession() as s:
+        row = (
+            await s.execute(select(OtaUpdate).where(OtaUpdate.id == _uuid.UUID(rid)))
+        ).scalar_one()
+        row.rollout_percent = 7  # not reflected in approved_digest
+        await s.commit()
+    pub = await client.post(
+        f"/api/v1/admin/ota-updates/{rid}/publish", headers=_auth(admin_token)
+    )
+    assert pub.status_code == 409
+    assert pub.json()["error"]["code"] == "approval_stale"
+
+
+async def test_release_token_cannot_patch(client, ota_env, monkeypatch):
+    monkeypatch.setattr(settings, "release_registration_token", "ci-secret-token")
+    body = _manifest()
+    sig = sign_string(body, ota_env["customer"])
+    payload = {
+        "app_type": "customer",
+        "platform": "android",
+        "channel": "preview",
+        "runtime_version": "1.0.1",
+        "update_id": str(uuid.uuid4()),
+        "kind": "manifest",
+        "manifest_body": body,
+        "manifest_signature": sig,
+    }
+    reg = await client.post(
+        "/api/v1/admin/ota-updates/register",
+        json=payload,
+        headers={"X-Release-Token": "ci-secret-token"},
+    )
+    rid = reg.json()["id"]
+    # The CI token cannot edit (patch requires an admin JWT).
+    patch = await client.patch(
+        f"/api/v1/admin/ota-updates/{rid}",
+        json={"rollout_percent": 10},
+        headers={"X-Release-Token": "ci-secret-token"},
+    )
+    assert patch.status_code == 401

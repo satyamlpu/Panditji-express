@@ -42,6 +42,8 @@ from app.schemas.ota import (
 )
 from app.services.audit import audit
 from app.services.ota_admin import (
+    approval_digest,
+    approval_is_current,
     deployment_health,
     is_owner,
     require_owner_for_production,
@@ -76,12 +78,13 @@ def _out(r: OtaUpdate, *, with_sig: bool = False) -> OtaUpdateOut:
     )
 
 
-async def _load(session: AsyncSession, rid: str) -> OtaUpdate:
-    row = (
-        await session.execute(
-            select(OtaUpdate).where(OtaUpdate.id == parse_uuid(rid, "OTA update"))
-        )
-    ).scalar_one_or_none()
+async def _load(session: AsyncSession, rid: str, *, for_update: bool = False) -> OtaUpdate:
+    stmt = select(OtaUpdate).where(OtaUpdate.id == parse_uuid(rid, "OTA update"))
+    if for_update:
+        # Serialize concurrent publish/approve/rollback on the same row. No-op on
+        # SQLite (dev/test); a real lock on PostgreSQL (prod).
+        stmt = stmt.with_for_update()
+    row = (await session.execute(stmt)).scalar_one_or_none()
     if row is None:
         raise NotFoundError("OTA update not found")
     return row
@@ -197,9 +200,17 @@ async def patch_update(
     admin: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> OtaUpdateOut:
-    row = await _load(session, rid)
+    row = await _load(session, rid, for_update=True)
     data = payload.model_dump(exclude_unset=True)
+    invalidated = False
     if "rollout_percent" in data and data["rollout_percent"] is not None:
+        if data["rollout_percent"] != row.rollout_percent and row.approved_at is not None:
+            # Rollout is part of the approved content — a change requires
+            # renewed owner approval.
+            row.approved_by_email = None
+            row.approved_at = None
+            row.approved_digest = None
+            invalidated = True
         row.rollout_percent = data["rollout_percent"]
     if "message" in data:
         row.message = data["message"]
@@ -212,7 +223,7 @@ async def patch_update(
         entity="ota_update",
         entity_id=str(row.id),
         ip=client_ip(request),
-        meta={"rollout_percent": row.rollout_percent},
+        meta={"rollout_percent": row.rollout_percent, "approval_invalidated": invalidated},
     )
     return _out(row, with_sig=True)
 
@@ -229,7 +240,7 @@ async def approve_update(
     Owner-gated for production updates; the signature must verify first so an
     owner can never approve bytes the client would reject.
     """
-    row = await _load(session, rid)
+    row = await _load(session, rid, for_update=True)
     require_verified_signature(row)
     if row.channel == "production" and not is_owner(admin.email):
         raise APIError(
@@ -239,6 +250,7 @@ async def approve_update(
         )
     row.approved_by_email = admin.email
     row.approved_at = utcnow()
+    row.approved_digest = approval_digest(row)  # bind approval to this exact content
     await session.flush()
     await audit(
         session,
@@ -267,6 +279,7 @@ async def _deactivate_conflicts(session: AsyncSession, row: OtaUpdate) -> int:
                     OtaUpdate.id != row.id,
                     OtaUpdate.is_active.is_(True),
                 )
+                .with_for_update()
             )
         )
         .scalars()
@@ -292,7 +305,7 @@ async def publish_update(
     signature must verify, and conflicting active manifests for the same target
     are archived so exactly one update is live.
     """
-    row = await _load(session, rid)
+    row = await _load(session, rid, for_update=True)
     require_verified_signature(row)
 
     if row.channel == "production":
@@ -301,6 +314,14 @@ async def publish_update(
             raise APIError(
                 "Production publication requires a prior owner approval",
                 code="approval_required",
+                status_code=409,
+            )
+        # Approval is bound to the exact approved content; a material edit after
+        # approval makes it stale and requires re-approval.
+        if not approval_is_current(row):
+            raise APIError(
+                "Approval is stale (content changed since approval); re-approve",
+                code="approval_stale",
                 status_code=409,
             )
 
@@ -340,7 +361,7 @@ async def unpublish_update(
     admin: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> OtaUpdateOut:
-    row = await _load(session, rid)
+    row = await _load(session, rid, for_update=True)
     row.is_active = False
     row.status = "draft"
     await session.flush()
@@ -371,7 +392,7 @@ async def rollback_update(
     same target (so already-updated installs revert to the embedded bundle).
     Reducing exposure, so an admin may act without the owner gate.
     """
-    target = await _load(session, rid)
+    target = await _load(session, rid, for_update=True)
     target.is_active = False
     target.status = "archived"
 
@@ -421,7 +442,7 @@ async def delete_update(
     admin: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> MessageResponse:
-    row = await _load(session, rid)
+    row = await _load(session, rid, for_update=True)
     if row.is_active:
         raise APIError(
             "Cannot delete an active update; unpublish it first",

@@ -62,11 +62,16 @@ class OtaUpdate(UUIDPk, Timestamps, Base):
     signature_alg: Mapped[str] = mapped_column(default="rsa-v1_5-sha256", nullable=False)
 
     # Owner approval (server-side production gate). A production update can only
-    # be published once an owner has approved it; this records who/when.
+    # be published once an owner has approved it; this records who/when and binds
+    # the approval to a digest of the exact approved content (see
+    # ``ota_admin.approval_digest``). Any material edit clears the approval and a
+    # digest mismatch at publish time is refused — approval can't be reused for
+    # changed bytes/rollout.
     approved_by_email: Mapped[str | None] = mapped_column(nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    approved_digest: Mapped[str | None] = mapped_column(nullable=True)
 
     # Provenance.
     commit_sha: Mapped[str | None] = mapped_column(nullable=True)
