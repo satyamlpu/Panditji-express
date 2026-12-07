@@ -5,7 +5,9 @@ name: CI
 #               single-head validation → pytest (incl. booking/payment
 #               concurrency guards, which only have teeth on PostgreSQL).
 #   frontend  — lint · typecheck · build.
-#   mobile    — tsc --noEmit on both Expo apps (customer + pandit).
+#   mobile    — tsc --noEmit + jest behavioral suites on both Expo apps
+#               (customer + pandit): networking, auth-token rotation, screen
+#               lifecycle, presence/availability, activity-lock.
 #   security  — pip-audit + npm audit (ADVISORY, non-blocking).
 #   restore-drill — proves a backup actually restores (ADVISORY, non-blocking).
 
@@ -109,7 +111,7 @@ jobs:
         run: npm run build
 
   mobile:
-    name: Mobile (typecheck)
+    name: Mobile (typecheck · test)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -133,6 +135,9 @@ jobs:
 
       - name: Typecheck (tsc --noEmit)
         run: npx tsc --noEmit
+
+      - name: Test (jest behavioral suites)
+        run: npm run test:ci
 
   design-tokens:
     name: Mobile (design-token sync)
