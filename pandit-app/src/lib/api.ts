@@ -31,11 +31,21 @@ export function setToken(t: string | null) {
 
 // The auth layer registers a handler so an expired/invalid token (401 while we
 // believed we were signed in) can drop the session and bounce to login, instead
-// of surfacing as a silent request failure. The marketplace API issues only a
-// short-lived access token with no refresh, so re-auth means logging in again.
+// of surfacing as a silent request failure — used only once a silent refresh
+// has been attempted and failed.
 let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn;
+}
+
+// The auth layer registers a single-flight refresh handler. On a 401 for a
+// request we believed was authenticated, the api layer asks it to silently
+// rotate the token; it returns true if a fresh access token is now set (so the
+// failed request can be retried once) or false if re-auth is impossible (→
+// logout). The handler must coalesce concurrent calls into ONE network refresh.
+let refreshHandler: (() => Promise<boolean>) | null = null;
+export function setRefreshHandler(fn: (() => Promise<boolean>) | null) {
+  refreshHandler = fn;
 }
 
 // Single-flight logout: with several requests in flight (e.g. the dashboard's
@@ -60,6 +70,9 @@ export interface RequestOpts {
   signal?: AbortSignal;
   /** Per-endpoint timeout override in ms (default REQUEST_TIMEOUT_MS). */
   timeoutMs?: number;
+  /** Internal: skip the 401 silent-refresh/logout handling for this call.
+   * Set on the refresh call itself so it can't recurse into another refresh. */
+  skipAuthRefresh?: boolean;
 }
 
 function backoff(attempt: number): Promise<void> {
@@ -135,13 +148,8 @@ async function doRequest<T>(
           await backoff(attempt);
           continue;
         }
-        // Only treat a 401 as a dead session if we actually sent a token; a 401 on
-        // the login/verify calls (wrong OTP) carries no token and must not log out.
-        // Guarded so concurrent 401s bounce to login exactly once.
-        if (res.status === 401 && authToken && !loggingOut) {
-          loggingOut = true;
-          onUnauthorized?.();
-        }
+        // A 401 is surfaced as an ApiError; the silent-refresh / logout decision
+        // is made by doRequestAuthed (which can retry after a token rotation).
         const err = body?.error ?? {};
         throw new ApiError(res.status, err.code ?? "error", err.message ?? "Request failed");
       }
@@ -164,6 +172,47 @@ async function doRequest<T>(
   throw new ApiError(0, "network_error", "Network request failed.");
 }
 
+function triggerLogout(): void {
+  // Guarded so concurrent 401s bounce to login exactly once; re-armed by
+  // setToken() when we sign in (or silently refresh) again.
+  if (!loggingOut) {
+    loggingOut = true;
+    onUnauthorized?.();
+  }
+}
+
+// Wraps a request with the 401 → silent-refresh → retry-once → logout flow.
+async function doRequestAuthed<T>(
+  path: string,
+  init: RequestInit | undefined,
+  opts: RequestOpts | undefined,
+  method: string,
+): Promise<T> {
+  try {
+    return await doRequest<T>(path, init, opts, method);
+  } catch (e) {
+    // Only a 401 on a request we believed was authenticated is a candidate for
+    // refresh. A 401 without a token (wrong OTP on login) must not log out, and
+    // the refresh call itself (skipAuthRefresh) must never recurse.
+    if (!(e instanceof ApiError) || e.status !== 401 || !authToken || opts?.skipAuthRefresh) {
+      throw e;
+    }
+    const refreshed = refreshHandler ? await refreshHandler() : false;
+    if (refreshed) {
+      // Retry exactly once with the rotated token. A 401 means the original
+      // request had no effect, so retrying it (even a mutation) is safe.
+      try {
+        return await doRequest<T>(path, init, opts, method);
+      } catch (retryErr) {
+        if (retryErr instanceof ApiError && retryErr.status === 401) triggerLogout();
+        throw retryErr;
+      }
+    }
+    triggerLogout();
+    throw e;
+  }
+}
+
 function request<T>(path: string, init?: RequestInit, opts?: RequestOpts): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   // Coalesce identical concurrent un-cancellable GETs.
@@ -171,11 +220,11 @@ function request<T>(path: string, init?: RequestInit, opts?: RequestOpts): Promi
     const key = `${authToken ?? ""}::${path}`;
     const existing = inflightGets.get(key) as Promise<T> | undefined;
     if (existing) return existing;
-    const p = doRequest<T>(path, init, opts, method).finally(() => inflightGets.delete(key));
+    const p = doRequestAuthed<T>(path, init, opts, method).finally(() => inflightGets.delete(key));
     inflightGets.set(key, p);
     return p;
   }
-  return doRequest<T>(path, init, opts, method);
+  return doRequestAuthed<T>(path, init, opts, method);
 }
 
 export const api = {

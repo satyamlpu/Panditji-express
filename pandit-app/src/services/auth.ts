@@ -28,13 +28,31 @@ export const authService = {
     });
   },
 
-  /** Verify an OTP and receive an access token. */
+  /** Verify an OTP and receive an access + refresh token pair. */
   verifyOtp(params: { phone: string; code: string; name?: string }) {
-    return api.post<{ access_token: string }>(ENDPOINTS.auth.otpVerify, {
-      phone: params.phone,
-      kind: "pandit",
-      code: params.code,
-      name: params.name,
-    });
+    return api.post<{ access_token: string; refresh_token?: string | null }>(
+      ENDPOINTS.auth.otpVerify,
+      {
+        phone: params.phone,
+        kind: "pandit",
+        code: params.code,
+        name: params.name,
+      },
+    );
+  },
+
+  /** Rotate a refresh token for a fresh pair. `skipAuthRefresh` stops the api
+   * layer from trying to refresh *this* call if it 401s (that would recurse). */
+  refresh(refreshToken: string) {
+    return api.post<{ access_token: string; refresh_token?: string | null }>(
+      ENDPOINTS.auth.refresh,
+      { refresh_token: refreshToken },
+      { skipAuthRefresh: true },
+    );
+  },
+
+  /** Revoke a refresh token on explicit sign-out (best-effort). */
+  logout(refreshToken: string) {
+    return api.post(ENDPOINTS.auth.logout, { refresh_token: refreshToken }, { skipAuthRefresh: true });
   },
 };
