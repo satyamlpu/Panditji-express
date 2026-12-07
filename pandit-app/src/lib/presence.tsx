@@ -26,8 +26,13 @@ const HEARTBEAT_INTERVAL_MS = 45_000;
  */
 export function PresenceProvider({ children }: { children: ReactNode }) {
   const { token } = useAuth();
+  // Mirror the latest token into a ref so the heartbeat loop's async callbacks
+  // (interval tick / foreground resume) always read the current value. Synced in
+  // an effect rather than during render — the callbacks only run post-commit.
   const tokenRef = useRef(token);
-  tokenRef.current = token;
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
 
   // Seed intended-online from the server once per sign-in; clear on sign-out.
   useEffect(() => {
