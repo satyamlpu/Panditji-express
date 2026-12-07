@@ -24,6 +24,9 @@ export class ApiError extends Error {
 let authToken: string | null = null;
 export function setToken(t: string | null) {
   authToken = t;
+  // A fresh token means we are signed in again — re-arm the logout guard so a
+  // later genuine 401 can bounce to login once more.
+  if (t) loggingOut = false;
 }
 
 // The auth layer registers a handler so an expired/invalid token (401 while we
@@ -35,62 +38,119 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn;
 }
 
+// Single-flight logout: with several requests in flight (e.g. a screen's
+// parallel loads), the token can expire and *each* response comes back 401.
+// Without a guard every one of them fires onUnauthorized -> repeated
+// router.replace("/login"). Fire the logout exactly once per session; reset in
+// setToken() when we sign in again.
+let loggingOut = false;
+
 // fetch() has no built-in timeout, so a dead connection would hang forever on a
-// flaky mobile network. Abort after REQUEST_TIMEOUT_MS.
-const REQUEST_TIMEOUT_MS = 15000;
+// flaky mobile network. 8s per attempt (was 15s — far longer than any poll
+// interval, which let slow attempts pile up); callers may override per endpoint.
+const REQUEST_TIMEOUT_MS = 8000;
 // Idempotent GETs may be retried on transient failures; mutations never are.
 const MAX_GET_RETRIES = 2;
+// Hard cap on total wall-clock across a GET's retries, so a persistently slow
+// endpoint surfaces an error in ~18s instead of ~46s of stacked timeouts.
+const MAX_TOTAL_MS = 18000;
+
+export interface RequestOpts {
+  /** Abort the request when this signal fires (screen unmount / blur). */
+  signal?: AbortSignal;
+  /** Per-endpoint timeout override in ms (default REQUEST_TIMEOUT_MS). */
+  timeoutMs?: number;
+}
 
 function backoff(attempt: number): Promise<void> {
   const delay = 300 * Math.pow(3, attempt) + Math.random() * 150; // 300ms, 900ms + jitter
   return new Promise((resolve) => setTimeout(resolve, delay));
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  external?: AbortSignal,
+): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const abort = () => controller.abort();
+  // Chain an external (caller) signal to the internal controller so either the
+  // caller's cancellation or our timeout aborts the in-flight fetch.
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener("abort", abort);
+  }
+  const timer = setTimeout(abort, timeoutMs);
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } finally {
     clearTimeout(timer);
+    external?.removeEventListener("abort", abort);
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+// In-flight GET de-duplication. Identical concurrent GETs (same token + path)
+// share one request instead of each hitting the network — this collapses the
+// duplicate reads that a refocus + poll + manual reload can otherwise fire at
+// once. Only un-cancellable GETs are coalesced (a caller that passes its own
+// signal gets its own request, so its abort can't cancel a shared one).
+const inflightGets = new Map<string, Promise<unknown>>();
+
+async function doRequest<T>(
+  path: string,
+  init: RequestInit | undefined,
+  opts: RequestOpts | undefined,
+  method: string,
+): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...((init?.headers as Record<string, string>) ?? {}),
   };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
 
-  const method = (init?.method ?? "GET").toUpperCase();
-  // Only idempotent GETs are retried. POST/PATCH are never auto-retried — a retried
-  // booking or payment would be a duplicate side effect.
+  // Only idempotent GETs are retried. POST/PATCH/DELETE are never auto-retried —
+  // a retried booking or payment would be a duplicate side effect.
   const maxAttempts = method === "GET" ? MAX_GET_RETRIES + 1 : 1;
+  const timeoutMs = opts?.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const start = Date.now();
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const isLast = attempt === maxAttempts - 1;
     try {
-      const res = await fetchWithTimeout(`${API_BASE}${path}`, { ...init, headers });
+      const res = await fetchWithTimeout(
+        `${API_BASE}${path}`,
+        { ...init, headers },
+        timeoutMs,
+        opts?.signal,
+      );
       if (res.status === 204) return undefined as T;
       const body = await res.json().catch(() => null);
       if (!res.ok) {
-        // Retry idempotent GETs on a transient 5xx; never retry a 4xx.
-        if (method === "GET" && res.status >= 500 && !isLast) {
+        // Retry idempotent GETs on a transient 5xx — but never past the total cap.
+        if (method === "GET" && res.status >= 500 && !isLast && Date.now() - start < MAX_TOTAL_MS) {
           await backoff(attempt);
           continue;
         }
         // Only treat a 401 as a dead session if we actually sent a token; a 401 on
         // the login/verify calls (wrong OTP) carries no token and must not log out.
-        if (res.status === 401 && authToken) onUnauthorized?.();
+        // Guarded so concurrent 401s bounce to login exactly once.
+        if (res.status === 401 && authToken && !loggingOut) {
+          loggingOut = true;
+          onUnauthorized?.();
+        }
         const err = body?.error ?? {};
         throw new ApiError(res.status, err.code ?? "error", err.message ?? "Request failed");
       }
       return body as T;
     } catch (e) {
       if (e instanceof ApiError) throw e; // a real HTTP error — do not mask as network
-      // Network failure or timeout. Retry idempotent GETs, else surface cleanly.
-      if (method === "GET" && !isLast) {
+      // A caller-initiated abort must surface as-is, not as a retriable network error.
+      if (opts?.signal?.aborted) {
+        throw new ApiError(0, "aborted", "Request was cancelled.");
+      }
+      // Network failure or timeout. Retry idempotent GETs within the time cap.
+      if (method === "GET" && !isLast && Date.now() - start < MAX_TOTAL_MS) {
         await backoff(attempt);
         continue;
       }
@@ -101,11 +161,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   throw new ApiError(0, "network_error", "Network request failed.");
 }
 
+function request<T>(path: string, init?: RequestInit, opts?: RequestOpts): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  // Coalesce identical concurrent un-cancellable GETs.
+  if (method === "GET" && !opts?.signal) {
+    const key = `${authToken ?? ""}::${path}`;
+    const existing = inflightGets.get(key) as Promise<T> | undefined;
+    if (existing) return existing;
+    const p = doRequest<T>(path, init, opts, method).finally(() => inflightGets.delete(key));
+    inflightGets.set(key, p);
+    return p;
+  }
+  return doRequest<T>(path, init, opts, method);
+}
+
 export const api = {
-  get: <T>(p: string) => request<T>(p),
-  post: <T>(p: string, data?: unknown) =>
-    request<T>(p, { method: "POST", body: data ? JSON.stringify(data) : undefined }),
-  patch: <T>(p: string, data?: unknown) =>
-    request<T>(p, { method: "PATCH", body: data ? JSON.stringify(data) : undefined }),
-  del: <T>(p: string) => request<T>(p, { method: "DELETE" }),
+  get: <T>(p: string, opts?: RequestOpts) => request<T>(p, undefined, opts),
+  post: <T>(p: string, data?: unknown, opts?: RequestOpts) =>
+    request<T>(p, { method: "POST", body: data ? JSON.stringify(data) : undefined }, opts),
+  patch: <T>(p: string, data?: unknown, opts?: RequestOpts) =>
+    request<T>(p, { method: "PATCH", body: data ? JSON.stringify(data) : undefined }, opts),
+  del: <T>(p: string, opts?: RequestOpts) => request<T>(p, { method: "DELETE" }, opts),
 };
