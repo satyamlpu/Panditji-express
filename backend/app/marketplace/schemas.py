@@ -41,6 +41,18 @@ class TokenOut(BaseModel):
     token_type: str = "bearer"
     kind: Kind
     id: str
+    # Long-lived rotating refresh token; lets the app renew the short-lived
+    # access token silently. Optional so older clients (and any deploy where the
+    # refresh table is not yet migrated) keep working with access-only.
+    refresh_token: str | None = None
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str = Field(min_length=10)
+
+
+class LogoutIn(BaseModel):
+    refresh_token: str = Field(min_length=10)
 
 
 # ── Customer ─────────────────────────────────────────────────────────────────

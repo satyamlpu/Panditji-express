@@ -593,3 +593,34 @@ class IntegrationAuditLog(UUIDPk, Timestamps, Base):
     action: Mapped[str] = mapped_column(nullable=False)
     ref: Mapped[str | None] = mapped_column(nullable=True, index=True)
     meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+# ── Auth: marketplace refresh tokens ─────────────────────────────────────────
+class MpRefreshToken(UUIDPk, Timestamps, Base):
+    """Persisted refresh tokens for customer / pandit principals, so the mobile
+    apps can silently renew the short-lived access token instead of bouncing to
+    login every ~15 minutes.
+
+    Mirrors the admin ``refresh_token`` table but for the two marketplace
+    principal kinds. Only the token id (``jti``) is stored, never the token
+    string. ``principal_id`` references either ``mp_customer.id`` or
+    ``mp_pandit.id`` depending on ``principal_kind`` — it is deliberately NOT a
+    foreign key (one column, two possible target tables); the principal is
+    re-resolved and re-validated on every rotation. On use the old row is marked
+    revoked and a new one issued (rotation); a reused revoked token is rejected.
+    """
+
+    __tablename__ = "mp_refresh_token"
+    __table_args__ = (
+        CheckConstraint(
+            "principal_kind IN ('customer', 'pandit')",
+            name="ck_mp_refresh_token_kind",
+        ),
+        Index("ix_mp_refresh_token_principal", "principal_kind", "principal_id"),
+    )
+
+    jti: Mapped[str] = mapped_column(unique=True, index=True, nullable=False)
+    principal_id: Mapped[uuid.UUID] = mapped_column(GUID(), nullable=False)
+    principal_kind: Mapped[str] = mapped_column(nullable=False)  # customer / pandit
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

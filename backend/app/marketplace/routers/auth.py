@@ -9,15 +9,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import APIError, UnauthorizedError
 from app.core.ratelimit import rate_limit
 from app.db.session import get_session
+from app.marketplace.auth_service import (
+    issue_principal_tokens,
+    revoke_principal_refresh_token,
+    rotate_principal_refresh_token,
+)
 from app.marketplace.constants import MpAudit, PanditStatus, Principal
 from app.marketplace.models import Customer, Pandit
 from app.marketplace.otp_providers import get_otp_provider
-from app.marketplace.principals import client_ip, create_principal_token
+from app.marketplace.principals import client_ip
 from app.marketplace.schemas import (
+    LogoutIn,
     OtpRequest,
     OtpRequestOut,
     OtpResend,
     OtpVerify,
+    RefreshIn,
     TokenOut,
 )
 from app.services.audit import audit
@@ -133,5 +140,35 @@ async def otp_verify(
         entity_id=phone,
         ip=client_ip(request),
     )
-    token = create_principal_token(str(row.id), payload.kind)
-    return TokenOut(access_token=token, kind=payload.kind, id=str(row.id))
+    access, refresh = await issue_principal_tokens(session, str(row.id), payload.kind)
+    return TokenOut(
+        access_token=access, refresh_token=refresh, kind=payload.kind, id=str(row.id)
+    )
+
+
+@router.post("/refresh", response_model=TokenOut)
+async def refresh(
+    payload: RefreshIn,
+    session: AsyncSession = Depends(get_session),
+) -> TokenOut:
+    """Rotate a refresh token for a fresh (access, refresh) pair.
+
+    The presented refresh token is revoked and replaced; the principal is
+    re-validated (a suspended/removed account cannot refresh). Lets the mobile
+    apps renew the short-lived access token silently instead of logging out.
+    """
+    access, new_refresh, kind, principal_id = await rotate_principal_refresh_token(
+        session, payload.refresh_token.strip()
+    )
+    return TokenOut(
+        access_token=access, refresh_token=new_refresh, kind=kind, id=principal_id
+    )
+
+
+@router.post("/logout", status_code=204)
+async def logout(
+    payload: LogoutIn,
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    """Revoke a refresh token on explicit sign-out (best-effort, idempotent)."""
+    await revoke_principal_refresh_token(session, payload.refresh_token.strip())
