@@ -71,7 +71,7 @@ export default function Login() {
         code: code.trim(),
         name: name.trim() || undefined,
       });
-      await signIn(r.access_token);
+      await signIn(r.access_token, r.refresh_token);
       const me = await partnerService.profile();
       haptics.success();
       router.replace(me.status === "approved" ? "/(tabs)" : "/onboard");

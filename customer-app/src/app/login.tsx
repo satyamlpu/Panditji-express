@@ -71,7 +71,7 @@ export default function Login() {
         code: code.trim(),
         name: name.trim() || undefined,
       });
-      await signIn(r.access_token);
+      await signIn(r.access_token, r.refresh_token);
       haptics.success();
       router.replace("/(tabs)");
     } catch (e) {

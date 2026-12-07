@@ -12,6 +12,8 @@ export const ENDPOINTS = {
     otpRequest: `${V1}/auth/otp/request`,
     otpResend: `${V1}/auth/otp/resend`,
     otpVerify: `${V1}/auth/otp/verify`,
+    refresh: `${V1}/auth/refresh`,
+    logout: `${V1}/auth/logout`,
   },
   discovery: {
     services: `${V1}/discovery/services`,
