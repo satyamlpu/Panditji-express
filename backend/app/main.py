@@ -24,6 +24,7 @@ from app.api.routers import (
     admin_system,
     admin_testimonials,
     auth,
+    ota_updates,
     public,
 )
 from app.core.config import settings
@@ -110,6 +111,7 @@ app.include_router(admin_enquiries.router)
 app.include_router(admin_releases.router)
 app.include_router(admin_app_config.router)
 app.include_router(admin_staff.router)
+app.include_router(ota_updates.router)
 app.include_router(public.router)
 
 # ── Marketplace (SRS Phase 1) ────────────────────────────────────────────────

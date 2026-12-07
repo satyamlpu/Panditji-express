@@ -1,0 +1,66 @@
+"""Self-hosted Expo Updates (OTA) — one row per published, pre-signed update.
+
+The backend NEVER holds the code-signing private key. The publish pipeline (CI,
+which has the private key as a secret) exports the JS bundle, builds a
+protocol-compliant manifest, signs it, and stores the EXACT signed bytes here.
+The runtime only ever *serves* these pre-signed blobs — so a key compromise is
+impossible from the serving tier.
+
+One ``ota_update`` row is either:
+  - ``kind="manifest"``          → a normal update (``manifest_body`` + signature)
+  - ``kind="rollback"``          → a signed ``rollBackToEmbedded`` directive
+  - ``kind="noUpdateAvailable"`` → a signed no-update directive (fallback)
+
+Selection is by ``(app_type, platform, channel, runtime_version)`` over the
+``is_active`` + ``published`` set — see ``app.services.ota_updates``.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, Integer, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base, Timestamps, UUIDPk
+
+
+class OtaUpdate(UUIDPk, Timestamps, Base):
+    __tablename__ = "ota_update"
+
+    # Targeting — a client is matched on all four.
+    app_type: Mapped[str] = mapped_column(nullable=False, index=True)  # customer | partner
+    platform: Mapped[str] = mapped_column(nullable=False)  # android | ios
+    channel: Mapped[str] = mapped_column(default="preview", nullable=False)  # preview | production
+    runtime_version: Mapped[str] = mapped_column(nullable=False, index=True)
+
+    # The manifest/update-group id (a UUID string). Unique so a given published
+    # update is addressable and can be referenced by telemetry/rollback.
+    update_id: Mapped[str] = mapped_column(nullable=False, unique=True, index=True)
+
+    # manifest | rollback | noUpdateAvailable
+    kind: Mapped[str] = mapped_column(default="manifest", nullable=False)
+
+    # Lifecycle mirrors the native AppRelease flow (draft→testing→published→archived).
+    status: Mapped[str] = mapped_column(default="draft", nullable=False, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # Staged rollout: 0–100. An install is included when its stable bucket for
+    # this update_id falls under the percentage. 100 = everyone.
+    rollout_percent: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+
+    # Pre-signed payloads. We store the EXACT serialized string that was signed,
+    # and serve it verbatim, so the signature always matches the bytes on the wire.
+    manifest_body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    manifest_signature: Mapped[str | None] = mapped_column(Text, nullable=True)
+    directive_body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    directive_signature: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Signature metadata — must match the certificate embedded in the build.
+    signature_keyid: Mapped[str] = mapped_column(default="main", nullable=False)
+    signature_alg: Mapped[str] = mapped_column(default="rsa-v1_5-sha256", nullable=False)
+
+    # Provenance.
+    commit_sha: Mapped[str | None] = mapped_column(nullable=True)
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
