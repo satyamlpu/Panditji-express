@@ -333,9 +333,7 @@ async def test_editing_rollout_after_approval_requires_reapproval(
     monkeypatch.setattr(settings, "ota_owner_emails", ADMIN_EMAIL)
     r = await _register(client, admin_token, ota_env["customer"], channel="production")
     rid = r.json()["id"]
-    appr = await client.post(
-        f"/api/v1/admin/ota-updates/{rid}/approve", headers=_auth(admin_token)
-    )
+    appr = await client.post(f"/api/v1/admin/ota-updates/{rid}/approve", headers=_auth(admin_token))
     assert appr.status_code == 200
     # Change the rollout — part of the approved content → approval cleared.
     patch = await client.patch(
@@ -346,16 +344,12 @@ async def test_editing_rollout_after_approval_requires_reapproval(
     assert patch.status_code == 200
     assert patch.json()["approved_at"] is None
     # Publish now blocked until re-approval.
-    pub = await client.post(
-        f"/api/v1/admin/ota-updates/{rid}/publish", headers=_auth(admin_token)
-    )
+    pub = await client.post(f"/api/v1/admin/ota-updates/{rid}/publish", headers=_auth(admin_token))
     assert pub.status_code == 409
     assert pub.json()["error"]["code"] == "approval_required"
     # Re-approve → publish succeeds at the new rollout.
     await client.post(f"/api/v1/admin/ota-updates/{rid}/approve", headers=_auth(admin_token))
-    pub2 = await client.post(
-        f"/api/v1/admin/ota-updates/{rid}/publish", headers=_auth(admin_token)
-    )
+    pub2 = await client.post(f"/api/v1/admin/ota-updates/{rid}/publish", headers=_auth(admin_token))
     assert pub2.status_code == 200
     assert pub2.json()["rollout_percent"] == 25
 
@@ -382,9 +376,7 @@ async def test_stale_approval_digest_blocks_publish(client, admin_token, ota_env
         ).scalar_one()
         row.rollout_percent = 7  # not reflected in approved_digest
         await s.commit()
-    pub = await client.post(
-        f"/api/v1/admin/ota-updates/{rid}/publish", headers=_auth(admin_token)
-    )
+    pub = await client.post(f"/api/v1/admin/ota-updates/{rid}/publish", headers=_auth(admin_token))
     assert pub.status_code == 409
     assert pub.json()["error"]["code"] == "approval_stale"
 
@@ -416,3 +408,127 @@ async def test_release_token_cannot_patch(client, ota_env, monkeypatch):
         headers={"X-Release-Token": "ci-secret-token"},
     )
     assert patch.status_code == 401
+
+
+# --------------------------------------------------------------------------- #
+# Single-active-release invariant — enforced at the DATABASE level            #
+# (partial unique index uq_ota_update_active_target). The application-level    #
+# _deactivate_conflicts check can race under concurrent publication; the index #
+# is the authoritative backstop that guarantees exactly one live update.       #
+# --------------------------------------------------------------------------- #
+async def _activate_like_publish(update_id: str) -> None:
+    """Replay the publish activation path in its own independent session.
+
+    Mirrors the server: lock+archive existing active peers for the target, then
+    activate this row. Two of these racing on the same target must not both
+    commit — the partial unique index makes the loser fail.
+    """
+    import asyncio
+
+    from sqlalchemy import select
+
+    from app.models.ota_update import OtaUpdate
+    from tests.conftest import TestSession
+
+    async with TestSession() as s:
+        row = (
+            await s.execute(select(OtaUpdate).where(OtaUpdate.update_id == update_id))
+        ).scalar_one()
+        peers = (
+            (
+                await s.execute(
+                    select(OtaUpdate)
+                    .where(
+                        OtaUpdate.app_type == row.app_type,
+                        OtaUpdate.platform == row.platform,
+                        OtaUpdate.channel == row.channel,
+                        OtaUpdate.runtime_version == row.runtime_version,
+                        OtaUpdate.kind == "manifest",
+                        OtaUpdate.id != row.id,
+                        OtaUpdate.is_active.is_(True),
+                    )
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for p in peers:
+            p.is_active = False
+            p.status = "archived"
+        # Tiny yield so both coroutines interleave before either commits.
+        await asyncio.sleep(0)
+        row.is_active = True
+        row.status = "published"
+        await s.commit()
+
+
+async def test_db_rejects_second_active_row_same_target(client, admin_token, ota_env):
+    """Direct proof: the DB refuses a second active manifest for one target."""
+    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models.ota_update import OtaUpdate
+    from tests.conftest import TestSession
+
+    r1 = await _register(client, admin_token, ota_env["customer"], channel="preview")
+    r2 = await _register(client, admin_token, ota_env["customer"], channel="preview")
+    u1, u2 = r1.json()["update_id"], r2.json()["update_id"]
+
+    await _activate_like_publish(u1)  # first one goes live
+
+    # Second activation for the SAME target must be rejected by the index.
+    raised = False
+    try:
+        async with TestSession() as s:
+            row = (await s.execute(select(OtaUpdate).where(OtaUpdate.update_id == u2))).scalar_one()
+            row.is_active = True
+            row.status = "published"
+            await s.commit()
+    except IntegrityError:
+        raised = True
+    assert raised, "partial unique index did not reject a second active row"
+
+
+async def test_concurrent_publish_yields_single_active(client, admin_token, ota_env):
+    """Under concurrent publication of two drafts to one target, exactly one wins."""
+    import asyncio
+
+    from sqlalchemy import func, select
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models.ota_update import OtaUpdate
+    from tests.conftest import TestSession
+
+    r1 = await _register(client, admin_token, ota_env["customer"], channel="preview")
+    r2 = await _register(client, admin_token, ota_env["customer"], channel="preview")
+    u1, u2 = r1.json()["update_id"], r2.json()["update_id"]
+
+    results = await asyncio.gather(
+        _activate_like_publish(u1),
+        _activate_like_publish(u2),
+        return_exceptions=True,
+    )
+    # The single-active invariant holds regardless of interleaving: either the
+    # two truly interleaved and the DB rejected the loser with a unique
+    # violation, or they serialized and the second deactivated the first before
+    # activating. Both paths are valid; only "two active rows" is forbidden.
+    # Any raised exception must be the expected IntegrityError, never silent data
+    # corruption or an unrelated error.
+    for e in results:
+        if isinstance(e, Exception):
+            assert isinstance(e, IntegrityError), f"unexpected error: {e!r}"
+
+    async with TestSession() as s:
+        active = (
+            await s.execute(
+                select(func.count())
+                .select_from(OtaUpdate)
+                .where(
+                    OtaUpdate.channel == "preview",
+                    OtaUpdate.kind == "manifest",
+                    OtaUpdate.is_active.is_(True),
+                )
+            )
+        ).scalar_one()
+    assert active == 1, f"expected exactly one active update, found {active}"

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.admin_util import parse_uuid
@@ -138,9 +139,7 @@ async def register_update(
     so malformed/incorrectly-signed bytes never even persist.
     """
     existing = (
-        await session.execute(
-            select(OtaUpdate).where(OtaUpdate.update_id == payload.update_id)
-        )
+        await session.execute(select(OtaUpdate).where(OtaUpdate.update_id == payload.update_id))
     ).scalar_one_or_none()
     if existing is not None:
         raise APIError(
@@ -274,7 +273,8 @@ async def _deactivate_conflicts(session: AsyncSession, row: OtaUpdate) -> int:
     peers = (
         (
             await session.execute(
-                select(OtaUpdate).where(
+                select(OtaUpdate)
+                .where(
                     OtaUpdate.app_type == row.app_type,
                     OtaUpdate.platform == row.platform,
                     OtaUpdate.channel == row.channel,
@@ -292,6 +292,12 @@ async def _deactivate_conflicts(session: AsyncSession, row: OtaUpdate) -> int:
     for p in peers:
         p.is_active = False
         p.status = "archived"
+    if peers:
+        # Flush the deactivation BEFORE the caller activates the new row, so the
+        # partial unique index (uq_ota_update_active_target) never sees two active
+        # rows for the target within a single transaction's flush. The index
+        # remains the backstop for cross-transaction concurrent publishes.
+        await session.flush()
     return len(peers)
 
 
@@ -337,7 +343,18 @@ async def publish_update(
     row.is_active = True
     if row.published_at is None:
         row.published_at = utcnow()
-    await session.flush()
+    try:
+        # The partial unique index uq_ota_update_active_target is the DB-level
+        # single-active-release guard: if a concurrent publish won the race for
+        # this target, this flush fails with a unique violation. Surface it as a
+        # clean 409 rather than a 500; get_session rolls the transaction back.
+        await session.flush()
+    except IntegrityError as exc:
+        raise APIError(
+            "Another update is already live for this target; refresh and retry",
+            code="active_conflict",
+            status_code=409,
+        ) from exc
     await audit(
         session,
         action=Audit.OTA_PUBLISH,

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Integer, Text
+from sqlalchemy import Boolean, DateTime, Index, Integer, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, Timestamps, UUIDPk
@@ -27,6 +27,26 @@ from app.db.base import Base, Timestamps, UUIDPk
 
 class OtaUpdate(UUIDPk, Timestamps, Base):
     __tablename__ = "ota_update"
+
+    # DB-level single-active-release invariant: at most one active row per
+    # deployment target (app_type, platform, channel, runtime_version) and kind.
+    # This partial unique index (PostgreSQL + SQLite) is the authoritative guard
+    # behind the application-level conflict deactivation — under concurrent
+    # publication it makes the losing transaction fail with a unique violation,
+    # so exactly one update is ever live. Mirrors migration b9c0d1e2f3a4.
+    __table_args__ = (
+        Index(
+            "uq_ota_update_active_target",
+            "app_type",
+            "platform",
+            "channel",
+            "runtime_version",
+            "kind",
+            unique=True,
+            postgresql_where=text("is_active"),
+            sqlite_where=text("is_active"),
+        ),
+    )
 
     # Targeting — a client is matched on all four.
     app_type: Mapped[str] = mapped_column(nullable=False, index=True)  # customer | partner
@@ -68,9 +88,7 @@ class OtaUpdate(UUIDPk, Timestamps, Base):
     # digest mismatch at publish time is refused — approval can't be reused for
     # changed bytes/rollout.
     approved_by_email: Mapped[str | None] = mapped_column(nullable=True)
-    approved_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_digest: Mapped[str | None] = mapped_column(nullable=True)
 
     # Provenance + human-facing release notes (bilingual: English + Hindi).
