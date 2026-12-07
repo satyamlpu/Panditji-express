@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { api, type RequestOpts } from "../lib/api";
 import type { Address, Notice, Profile } from "../types";
 import { ENDPOINTS } from "./endpoints";
 
@@ -27,8 +27,8 @@ export const profileService = {
 };
 
 export const addressesService = {
-  list() {
-    return api.get<Address[]>(ENDPOINTS.addresses);
+  list(opts?: RequestOpts) {
+    return api.get<Address[]>(ENDPOINTS.addresses, opts);
   },
   create(input: CreateAddressInput) {
     return api.post<Address>(ENDPOINTS.addresses, input);
@@ -36,8 +36,8 @@ export const addressesService = {
 };
 
 export const notificationsService = {
-  list() {
-    return api.get<Notice[]>(ENDPOINTS.notifications.list);
+  list(opts?: RequestOpts) {
+    return api.get<Notice[]>(ENDPOINTS.notifications.list, opts);
   },
   /** Fire-and-forget: marking read must never block or error the screen. */
   markAllRead() {

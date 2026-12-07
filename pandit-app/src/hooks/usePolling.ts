@@ -13,10 +13,14 @@ import { useEffect, useRef } from "react";
  * use). Awaiting each cycle before rescheduling removes that overlap entirely.
  *
  * The latest callback is always used without re-arming the timer, so the loop
- * is stable across renders. The callback may be sync or async.
+ * is stable across renders. The callback may be sync or async, and receives an
+ * `AbortSignal` that fires when polling stops (unmount / `enabled` → false) so
+ * the in-flight cycle's requests are cancelled and it can skip its state writes
+ * instead of landing on a gone screen. The next cycle is armed only after the
+ * current one settles, so ticks never overlap.
  */
 export function usePolling(
-  callback: () => void | Promise<void>,
+  callback: (signal: AbortSignal) => void | Promise<void>,
   intervalMs: number,
   enabled = true,
 ): void {
@@ -29,10 +33,11 @@ export function usePolling(
     if (!enabled) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
 
     const tick = async () => {
       try {
-        await saved.current();
+        await saved.current(controller.signal);
       } finally {
         if (!cancelled) timer = setTimeout(tick, intervalMs);
       }
@@ -41,6 +46,7 @@ export function usePolling(
     void tick();
     return () => {
       cancelled = true;
+      controller.abort();
       if (timer) clearTimeout(timer);
     };
   }, [intervalMs, enabled]);
