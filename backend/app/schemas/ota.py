@@ -40,15 +40,16 @@ class OtaUpdateCreate(BaseModel):
 
     commit_sha: str | None = Field(default=None, max_length=64)
     message: str | None = None
+    message_hi: str | None = None
 
 
 class OtaUpdatePatch(BaseModel):
     """Editable metadata on a draft/published update. The signed bytes are
-    immutable — only rollout, notes and provenance can change."""
+    immutable — only rollout and release notes can change."""
 
     rollout_percent: int | None = Field(default=None, ge=0, le=100)
     message: str | None = None
-    release_notes_hi: str | None = None
+    message_hi: str | None = None
 
 
 class OtaUpdateOut(BaseModel):
@@ -70,6 +71,7 @@ class OtaUpdateOut(BaseModel):
     signature_valid: bool | None = None
     commit_sha: str | None
     message: str | None
+    message_hi: str | None = None
     created_at: datetime
 
 

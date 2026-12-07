@@ -73,6 +73,7 @@ class OtaUpdate(UUIDPk, Timestamps, Base):
     )
     approved_digest: Mapped[str | None] = mapped_column(nullable=True)
 
-    # Provenance.
+    # Provenance + human-facing release notes (bilingual: English + Hindi).
     commit_sha: Mapped[str | None] = mapped_column(nullable=True)
     message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    message_hi: Mapped[str | None] = mapped_column(Text, nullable=True)

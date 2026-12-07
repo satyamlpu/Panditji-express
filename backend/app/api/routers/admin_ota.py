@@ -74,6 +74,7 @@ def _out(r: OtaUpdate, *, with_sig: bool = False) -> OtaUpdateOut:
         signature_valid=verify_signature(r) if with_sig else None,
         commit_sha=r.commit_sha,
         message=r.message,
+        message_hi=r.message_hi,
         created_at=r.created_at,
     )
 
@@ -164,6 +165,7 @@ async def register_update(
         signature_alg=payload.signature_alg,
         commit_sha=payload.commit_sha,
         message=payload.message,
+        message_hi=payload.message_hi,
         status="draft",
         is_active=False,
     )
@@ -214,6 +216,8 @@ async def patch_update(
         row.rollout_percent = data["rollout_percent"]
     if "message" in data:
         row.message = data["message"]
+    if "message_hi" in data:
+        row.message_hi = data["message_hi"]
     await session.flush()
     await audit(
         session,
