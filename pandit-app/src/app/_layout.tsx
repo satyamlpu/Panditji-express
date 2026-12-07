@@ -4,6 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider } from "../lib/auth";
+import { PresenceProvider } from "../lib/presence";
 import { I18nProvider } from "../lib/i18n";
 import { OfflineBanner } from "../components/OfflineBanner";
 import { UpdateGate } from "../components/updates/UpdateGate";
@@ -70,7 +71,9 @@ function RootLayout() {
             <RemoteConfigProvider>
               <AppUpdatesProvider>
                 <AuthProvider>
-                  <ThemedStack />
+                  <PresenceProvider>
+                    <ThemedStack />
+                  </PresenceProvider>
                 </AuthProvider>
               </AppUpdatesProvider>
             </RemoteConfigProvider>
