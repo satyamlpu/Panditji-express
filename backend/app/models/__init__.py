@@ -11,9 +11,11 @@ from app.models.enquiry import BookingEnquiry
 from app.models.faq import Faq
 from app.models.location import Location, ServiceLocation
 from app.models.media import MediaAsset
+from app.models.ota_update import OtaUpdate
 from app.models.page import Page
 from app.models.redirect import Redirect
 from app.models.refresh_token import RefreshToken
+from app.models.release import AppRelease
 from app.models.revision import ContentRevision
 from app.models.service import Service
 from app.models.setting import Setting
@@ -21,6 +23,7 @@ from app.models.testimonial import Testimonial
 
 __all__ = [
     "AdminUser",
+    "AppRelease",
     "AuditLog",
     "BookingEnquiry",
     "Category",
@@ -29,6 +32,7 @@ __all__ = [
     "HomepageSection",
     "Location",
     "MediaAsset",
+    "OtaUpdate",
     "Page",
     "Redirect",
     "RefreshToken",
