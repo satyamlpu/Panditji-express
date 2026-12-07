@@ -59,7 +59,7 @@ from app.marketplace.schemas import (
     ReviewOut,
     TicketOut,
 )
-from app.marketplace.serialize import booking_out
+from app.marketplace.serialize import bookings_out
 from app.models.audit import AuditLog
 from app.services.audit import audit
 from app.services.money import price_display
@@ -287,7 +287,7 @@ async def customer_bookings(
             )
         )
     ).scalars().all()
-    return [await booking_out(session, b) for b in rows]
+    return await bookings_out(session, rows)
 
 
 @router.get("/{cid}/payments", response_model=list[PaymentOut])

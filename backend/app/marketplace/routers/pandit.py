@@ -54,7 +54,7 @@ from app.marketplace.schemas import (
     VerificationDocumentOut,
     VerificationStatusOut,
 )
-from app.marketplace.serialize import booking_out, pandit_out
+from app.marketplace.serialize import booking_out, bookings_out, pandit_out
 from app.marketplace.storage import (
     ALLOWED_CONTENT_TYPES,
     StorageError,
@@ -271,7 +271,7 @@ async def my_bookings(
         .scalars()
         .all()
     )
-    return [await booking_out(session, b) for b in rows]
+    return await bookings_out(session, rows)
 
 
 @router.post("/bookings/{booking_id}/status", response_model=BookingOut)
