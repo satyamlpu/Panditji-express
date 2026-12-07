@@ -61,6 +61,13 @@ class OtaUpdate(UUIDPk, Timestamps, Base):
     signature_keyid: Mapped[str] = mapped_column(default="main", nullable=False)
     signature_alg: Mapped[str] = mapped_column(default="rsa-v1_5-sha256", nullable=False)
 
+    # Owner approval (server-side production gate). A production update can only
+    # be published once an owner has approved it; this records who/when.
+    approved_by_email: Mapped[str | None] = mapped_column(nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     # Provenance.
     commit_sha: Mapped[str | None] = mapped_column(nullable=True)
     message: Mapped[str | None] = mapped_column(Text, nullable=True)

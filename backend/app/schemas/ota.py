@@ -42,6 +42,15 @@ class OtaUpdateCreate(BaseModel):
     message: str | None = None
 
 
+class OtaUpdatePatch(BaseModel):
+    """Editable metadata on a draft/published update. The signed bytes are
+    immutable — only rollout, notes and provenance can change."""
+
+    rollout_percent: int | None = Field(default=None, ge=0, le=100)
+    message: str | None = None
+    release_notes_hi: str | None = None
+
+
 class OtaUpdateOut(BaseModel):
     id: str
     app_type: str
@@ -54,11 +63,21 @@ class OtaUpdateOut(BaseModel):
     is_active: bool
     rollout_percent: int
     published_at: datetime | None
+    approved_by_email: str | None = None
+    approved_at: datetime | None = None
     signature_keyid: str
     signature_alg: str
+    signature_valid: bool | None = None
     commit_sha: str | None
     message: str | None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+
+class OtaHealthOut(BaseModel):
+    total: int
+    by_status: dict[str, int]
+    active_targets: int
+    conflicts: dict[str, int]
+    pending_production_approval: int
+    last_published_at: str | None
+    owner_gate_configured: bool
