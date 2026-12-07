@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -191,3 +192,72 @@ async def test_rbac(client: AsyncClient, admin_token, service_id):
     vtok = await _staff_token(client, "ver@panditjiexpress.in")
     assert (await client.get("/api/v1/mp/admin/partners", headers=_auth(ftok))).status_code == 403
     assert (await client.get("/api/v1/mp/admin/partners", headers=_auth(vtok))).status_code == 200
+
+
+async def _seed_diag_partner(
+    service_id: str, phone: str, *, status, availability, hb_age_s, with_cap=True, with_loc=True
+) -> str:
+    async with TestSession() as s:
+        p = Pandit(
+            phone=phone, name=f"Diag-{phone[-3:]}", city="Kanpur",
+            base_lat=LAT if with_loc else None, base_lng=LNG if with_loc else None,
+            service_radius_km=12.0, status=status, availability=availability,
+            last_heartbeat=(
+                datetime.now(UTC) - timedelta(seconds=hb_age_s) if hb_age_s is not None else None
+            ),
+        )
+        s.add(p)
+        await s.flush()
+        if with_cap:
+            s.add(PanditCapability(pandit_id=p.id, service_id=uuid.UUID(service_id)))
+        await s.commit()
+        return str(p.id)
+
+
+@pytest.mark.asyncio
+async def test_discovery_diagnostics_explains_each_partner(
+    client: AsyncClient, admin_token, service_id
+):
+    good = await _seed_diag_partner(
+        service_id, "+919000001001",
+        status=PanditStatus.APPROVED, availability=Availability.ONLINE, hb_age_s=30,
+    )
+    stale = await _seed_diag_partner(
+        service_id, "+919000001002",
+        status=PanditStatus.APPROVED, availability=Availability.ONLINE, hb_age_s=600,
+    )
+    offline = await _seed_diag_partner(
+        service_id, "+919000001003",
+        status=PanditStatus.APPROVED, availability=Availability.OFFLINE, hb_age_s=None,
+    )
+
+    res = await client.get(
+        "/api/v1/mp/admin/partners/discovery-diagnostics", headers=_auth(admin_token)
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["heartbeat_fresh_seconds"] == 300
+    by_id = {r["id"]: r for r in body["partners"]}
+
+    assert by_id[good]["discoverable"] is True
+    assert by_id[good]["exclusion_reasons"] == []
+    assert by_id[good]["heartbeat_fresh"] is True
+
+    assert by_id[stale]["discoverable"] is False
+    assert by_id[stale]["heartbeat_fresh"] is False
+    assert any("stale" in r for r in by_id[stale]["exclusion_reasons"])
+
+    assert by_id[offline]["discoverable"] is False
+    assert any("online" in r for r in by_id[offline]["exclusion_reasons"])
+    # "no heartbeat recorded" surfaces for a partner that never beat.
+    assert any("heartbeat" in r for r in by_id[offline]["exclusion_reasons"])
+
+
+@pytest.mark.asyncio
+async def test_discovery_diagnostics_requires_staff(client: AsyncClient, service_id):
+    await _make_staff("fin2@panditjiexpress.in", StaffRole.FINANCE)
+    ftok = await _staff_token(client, "fin2@panditjiexpress.in")
+    res = await client.get(
+        "/api/v1/mp/admin/partners/discovery-diagnostics", headers=_auth(ftok)
+    )
+    assert res.status_code == 403

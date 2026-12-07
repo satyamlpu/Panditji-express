@@ -16,6 +16,7 @@ Access: ops / verification (+ super-admin).
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import Select, func, or_, select
@@ -31,6 +32,7 @@ from app.marketplace.constants import (
     PanditStatus,
     StaffRole,
 )
+from app.marketplace.dispatch import HEARTBEAT_FRESH_SECONDS
 from app.marketplace.models import (
     Booking,
     LedgerEntry,
@@ -44,6 +46,8 @@ from app.marketplace.schemas import (
     BookingOut,
     CapabilityRef,
     PartnerAdminRow,
+    PartnerDiscoveryDiagnostic,
+    PartnerDiscoveryDiagnosticsOut,
     PartnerEarningRow,
     PartnerEarnings,
     PartnerEarningsDetail,
@@ -191,6 +195,75 @@ async def list_partners(
         for p in partners
     ]
     return PartnerListOut(items=items, total=total, page=page, page_size=page_size)
+
+
+@router.get("/discovery-diagnostics", response_model=PartnerDiscoveryDiagnosticsOut)
+async def discovery_diagnostics(
+    _: CurrentAdmin = _view,
+    session: AsyncSession = Depends(get_session),
+    status: str | None = Query(default=None),
+) -> PartnerDiscoveryDiagnosticsOut:
+    """Explain, per partner, why they are or aren't visible to customers.
+
+    Read-only observability for ops: it never changes eligibility, it only
+    reports the exact gate (status / availability / base location / capability /
+    heartbeat freshness) that includes or excludes each partner from customer
+    discovery and dispatch — so "why is this online partner not showing up?"
+    has a concrete answer (most often a stale heartbeat). Distance is
+    customer-location-specific and is therefore not evaluated here; this answers
+    "would this partner appear at all", using the same gates and freshness
+    window as live discovery (:data:`HEARTBEAT_FRESH_SECONDS`).
+    """
+    now = datetime.now(UTC)
+    base: Select = select(Pandit)
+    if status in PanditStatus.ALL:
+        base = base.where(Pandit.status == status)
+    partners = (
+        await session.execute(base.order_by(Pandit.created_at.desc()))
+    ).scalars().all()
+    caps = await _capability_counts(session, [p.id for p in partners])
+
+    rows: list[PartnerDiscoveryDiagnostic] = []
+    for p in partners:
+        hb = p.last_heartbeat
+        if hb and not hb.tzinfo:
+            hb = hb.replace(tzinfo=UTC)
+        age = int((now - hb).total_seconds()) if hb else None
+        fresh = age is not None and age <= HEARTBEAT_FRESH_SECONDS
+        cap_count = caps.get(str(p.id), 0)
+        has_loc = p.base_lat is not None and p.base_lng is not None
+        reasons: list[str] = []
+        if p.status != PanditStatus.APPROVED:
+            reasons.append(f"status is '{p.status}', not approved")
+        if p.availability != Availability.ONLINE:
+            reasons.append(f"availability is '{p.availability}', not online")
+        if not has_loc:
+            reasons.append("base location not set")
+        if cap_count == 0:
+            reasons.append("no service capabilities")
+        if not fresh:
+            reasons.append(
+                "no heartbeat recorded"
+                if age is None
+                else f"heartbeat stale ({age}s old, window is {HEARTBEAT_FRESH_SECONDS}s)"
+            )
+        rows.append(
+            PartnerDiscoveryDiagnostic(
+                id=str(p.id), name=p.name, city=p.city, status=p.status,
+                availability=p.availability, has_base_location=has_loc,
+                service_radius_km=p.service_radius_km, capability_count=cap_count,
+                last_heartbeat=p.last_heartbeat, heartbeat_age_seconds=age,
+                heartbeat_fresh=fresh, discoverable=not reasons,
+                exclusion_reasons=reasons,
+            )
+        )
+    return PartnerDiscoveryDiagnosticsOut(
+        heartbeat_fresh_seconds=HEARTBEAT_FRESH_SECONDS,
+        generated_at=now,
+        total=len(rows),
+        discoverable_count=sum(1 for r in rows if r.discoverable),
+        partners=rows,
+    )
 
 
 async def _earnings(session: AsyncSession, pid: uuid.UUID) -> PartnerEarnings:

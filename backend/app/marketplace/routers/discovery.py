@@ -52,7 +52,11 @@ async def _available_partners(
                 Pandit.id.in_(capable_ids),
                 Pandit.status == PanditStatus.APPROVED,
                 Pandit.availability == Availability.ONLINE,
+                # Both coordinates are required: haversine_km(base_lat, base_lng,
+                # ...) raises TypeError on a NULL, which would 500 the whole
+                # request and hide *every* pandit — not just the half-located one.
                 Pandit.base_lat.is_not(None),
+                Pandit.base_lng.is_not(None),
             )
         )
     ).scalars().all()
