@@ -54,7 +54,7 @@ from app.marketplace.schemas import (
     TicketReply,
     TrackingOut,
 )
-from app.marketplace.serialize import booking_out
+from app.marketplace.serialize import booking_out, bookings_out
 from app.models.service import Service
 from app.services.audit import audit
 from app.services.money import price_display
@@ -286,7 +286,7 @@ async def my_bookings(
         .scalars()
         .all()
     )
-    return [await booking_out(session, b) for b in rows]
+    return await bookings_out(session, rows)
 
 
 @router.get("/bookings/{bid}", response_model=BookingOut)
