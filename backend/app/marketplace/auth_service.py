@@ -15,7 +15,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import UnauthorizedError
@@ -91,19 +91,39 @@ async def rotate_principal_refresh_token(
     if str(row.principal_id) != str(claims["sub"]):
         raise UnauthorizedError("Refresh token is no longer valid")
 
-    if not await _principal_is_usable(session, row.principal_id, row.principal_kind):
-        # Revoke so a later retry fails fast too.
-        row.revoked = True
+    principal_id, principal_kind = row.principal_id, row.principal_kind
+
+    if not await _principal_is_usable(session, principal_id, principal_kind):
+        # Revoke so a later retry fails fast too (best-effort; no race concern).
+        await session.execute(
+            update(MpRefreshToken)
+            .where(MpRefreshToken.jti == claims["jti"])
+            .values(revoked=True)
+            .execution_options(synchronize_session=False)
+        )
         await session.flush()
         raise UnauthorizedError("Account unavailable")
 
-    # Rotate: revoke the presented token and issue a fresh pair.
-    row.revoked = True
-    await session.flush()
-    access, refresh = await issue_principal_tokens(
-        session, str(row.principal_id), row.principal_kind
+    # Rotate atomically: flip revoked False->True as a single conditional UPDATE.
+    # Only the transaction that actually performs the flip (rowcount == 1) may
+    # issue a fresh pair. Under concurrent refreshes of the SAME token, the
+    # second transaction re-reads the now-revoked row (READ COMMITTED on
+    # PostgreSQL / serialized writes on SQLite), matches zero rows, and is
+    # rejected — so one presented token can never mint two live sessions.
+    result = await session.execute(
+        update(MpRefreshToken)
+        .where(MpRefreshToken.jti == claims["jti"], MpRefreshToken.revoked.is_(False))
+        .values(revoked=True)
+        .execution_options(synchronize_session=False)
     )
-    return access, refresh, row.principal_kind, str(row.principal_id)
+    await session.flush()
+    if result.rowcount != 1:
+        raise UnauthorizedError("Refresh token is no longer valid")
+
+    access, refresh = await issue_principal_tokens(
+        session, str(principal_id), principal_kind
+    )
+    return access, refresh, principal_kind, str(principal_id)
 
 
 async def revoke_principal_refresh_token(session: AsyncSession, token: str) -> None:

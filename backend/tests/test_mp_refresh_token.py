@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -160,3 +162,41 @@ async def test_refresh_token_row_persisted_and_revoked_on_rotation(client: Async
         rows = (await s.execute(select(MpRefreshToken))).scalars().all()
         revoked = [r for r in rows if r.revoked]
         assert len(revoked) >= 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_refresh_of_same_token_rotates_at_most_once(
+    client: AsyncClient,
+):
+    """Two simultaneous refreshes presenting the SAME token must not both win.
+
+    The atomic compare-and-set revoke in ``rotate_principal_refresh_token``
+    guarantees exactly one caller rotates (200) and the other is rejected (401),
+    so a single presented refresh token can never mint two live sessions
+    (defence against replay / double-submit races).
+    """
+    body = await _verify(client, "+919000000007", "customer")
+    old_refresh = body["refresh_token"]
+
+    first, second = await asyncio.gather(
+        client.post("/api/v1/mp/auth/refresh", json={"refresh_token": old_refresh}),
+        client.post("/api/v1/mp/auth/refresh", json={"refresh_token": old_refresh}),
+    )
+    statuses = sorted([first.status_code, second.status_code])
+    assert statuses == [200, 401], f"expected one 200 + one 401, got {statuses}"
+
+    # The two winners' refresh tokens (if any) must be distinct from the old one,
+    # and there must be exactly one new live token for this principal.
+    winner = first if first.status_code == 200 else second
+    new_refresh = winner.json()["refresh_token"]
+    assert new_refresh and new_refresh != old_refresh
+
+    # The newly issued token still works; the old one is dead.
+    again = await client.post(
+        "/api/v1/mp/auth/refresh", json={"refresh_token": new_refresh}
+    )
+    assert again.status_code == 200
+    reuse_old = await client.post(
+        "/api/v1/mp/auth/refresh", json={"refresh_token": old_refresh}
+    )
+    assert reuse_old.status_code == 401
