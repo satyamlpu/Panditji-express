@@ -60,5 +60,15 @@ module.exports = ({ config }) => {
     next.android = { ...(next.android ?? {}), googleServicesFile: googleServices };
   }
 
+  // Self-hosted OTA: app.json carries the production manifest URL. For local or
+  // isolated-backend development, EXPO_PUBLIC_OTA_UPDATE_URL repoints the client
+  // at a test backend (e.g. http://10.0.2.2:8099/api/v1/updates/partner/manifest
+  // from the Android emulator) WITHOUT editing the committed config. The channel
+  // still comes from the EAS build profile (expo-updates sends expo-channel-name).
+  const otaUpdateUrl = process.env.EXPO_PUBLIC_OTA_UPDATE_URL || "";
+  if (otaUpdateUrl) {
+    next.updates = { ...(next.updates ?? {}), url: otaUpdateUrl };
+  }
+
   return next;
 };

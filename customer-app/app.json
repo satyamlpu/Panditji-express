@@ -3,12 +3,12 @@
     "name": "Pandit Ji Express",
     "slug": "customer-app",
     "scheme": "panditji",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "runtimeVersion": {
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/6cef0738-6a0e-4053-b7b4-26b6f7be3f85",
+      "url": "https://panditji-express2.vercel.app/api/v1/updates/customer/manifest",
       "enabled": true,
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0,
@@ -28,7 +28,7 @@
     },
     "android": {
       "package": "com.panditjiexpress.customer",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
