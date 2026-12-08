@@ -44,3 +44,9 @@ class Audit:
     UNPUBLISH = "content.unpublish"
     SLUG_CHANGE = "content.slug_change"
     ENQUIRY_UPDATE = "enquiry.update"
+    # OTA release management
+    OTA_REGISTER = "ota.register"
+    OTA_APPROVE = "ota.approve"
+    OTA_PUBLISH = "ota.publish"
+    OTA_UNPUBLISH = "ota.unpublish"
+    OTA_ROLLBACK = "ota.rollback"

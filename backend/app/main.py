@@ -16,6 +16,7 @@ from app.api.routers import (
     admin_faqs,
     admin_locations,
     admin_media,
+    admin_ota,
     admin_pages,
     admin_releases,
     admin_services,
@@ -109,6 +110,7 @@ app.include_router(admin_media.router)
 app.include_router(admin_system.router)
 app.include_router(admin_enquiries.router)
 app.include_router(admin_releases.router)
+app.include_router(admin_ota.router)
 app.include_router(admin_app_config.router)
 app.include_router(admin_staff.router)
 app.include_router(ota_updates.router)

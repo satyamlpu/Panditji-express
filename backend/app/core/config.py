@@ -107,6 +107,21 @@ class Settings(BaseSettings):
     # to creating DRAFT, inactive releases — it can never publish.
     release_registration_token: str = ""
 
+    # Self-hosted OTA (Expo Updates). Server-side owner-approval gate for
+    # PRODUCTION publication, independent of GitHub environment protection.
+    # Comma-separated allowlist of owner emails; a production OTA update can be
+    # approved/published only by an admin whose email is listed here. Empty =>
+    # production publication is refused (fail-closed; never silently publish).
+    ota_owner_emails: str = ""
+    # Directory holding the PUBLIC code-signing certificates the apps embed, one
+    # per app_type (customer.pem / partner.pem). Used to verify a stored
+    # manifest's signature BEFORE it goes live. Public certs only — no secret.
+    ota_cert_dir: str = ""
+
+    @property
+    def ota_owner_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.ota_owner_emails.split(",") if e.strip()}
+
     # Marketplace payments (mock gateway in dev). The webhook secret signs the
     # provider callback; a real gateway (e.g. Razorpay) replaces the mock while
     # the verification + idempotency + ledger flow stays the same.
