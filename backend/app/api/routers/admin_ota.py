@@ -28,6 +28,7 @@ from app.api.deps import (
     require_admin,
     require_release_registrant,
 )
+from app.core.config import settings
 from app.core.constants import Audit
 from app.core.errors import APIError, NotFoundError
 from app.db.base import utcnow
@@ -47,6 +48,7 @@ from app.services.ota_admin import (
     approval_is_current,
     deployment_health,
     is_owner,
+    launch_asset_reachable,
     require_owner_for_production,
     require_verified_signature,
     verify_signature,
@@ -332,6 +334,23 @@ async def publish_update(
             raise APIError(
                 "Approval is stale (content changed since approval); re-approve",
                 code="approval_stale",
+                status_code=409,
+            )
+
+    # Verify the signed bundle is actually downloadable BEFORE touching live state.
+    # Guards against publishing a manifest whose GitHub Release is still a draft
+    # (asset URLs 404) — which would serve clients an un-fetchable update. Checked
+    # before _deactivate_conflicts so a failed probe never archives the update
+    # that is currently live. Rollback directives carry no launch asset, so this
+    # applies only to manifests.
+    if row.kind == "manifest" and settings.ota_verify_asset_availability:
+        ok, detail = await launch_asset_reachable(
+            row.manifest_body, timeout=settings.ota_asset_check_timeout_seconds
+        )
+        if not ok:
+            raise APIError(
+                f"Update assets are not publicly available yet: {detail}",
+                code="assets_unreachable",
                 status_code=409,
             )
 

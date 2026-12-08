@@ -26,15 +26,11 @@ _INSECURE_REVALIDATE_SECRET = "change-me-revalidate-secret"
 # `_KNOWN_INSECURE_SEED_ADMIN_PASSWORDS` also carries historically-published
 # values, so an environment still set to an old leaked default is still caught.
 _DEFAULT_SEED_ADMIN_PASSWORD = "change-me-seed-admin-password"
-_KNOWN_INSECURE_SEED_ADMIN_PASSWORDS = frozenset(
-    {_DEFAULT_SEED_ADMIN_PASSWORD, "Admin!Pandit123"}
-)
+_KNOWN_INSECURE_SEED_ADMIN_PASSWORDS = frozenset({_DEFAULT_SEED_ADMIN_PASSWORD, "Admin!Pandit123"})
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # App. Only "production" is treated as production (fail-closed rules below);
     # "development", "staging" and "beta" are all non-production, so the internal
@@ -117,6 +113,15 @@ class Settings(BaseSettings):
     # per app_type (customer.pem / partner.pem). Used to verify a stored
     # manifest's signature BEFORE it goes live. Public certs only — no secret.
     ota_cert_dir: str = ""
+    # Before an OTA manifest goes live, verify its launch-asset URL is publicly
+    # reachable (HTTP 200/206). Prevents activating an update whose GitHub Release
+    # is still a draft (asset URLs 404) — which would hand clients a manifest that
+    # points at a bundle they cannot download. A read-only HEAD / 1-byte ranged
+    # GET: no secret is sent and the binary is never routed through the backend.
+    # Set to 0 only in dev/test, where asset hosts are not real.
+    ota_verify_asset_availability: bool = True
+    # Bound on the pre-activation reachability probe (seconds).
+    ota_asset_check_timeout_seconds: float = 6.0
 
     @property
     def ota_owner_email_set(self) -> set[str]:
