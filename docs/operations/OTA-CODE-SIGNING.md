@@ -36,20 +36,39 @@ Generated outside the repository and kept there:
 `!certs/certificate.pem` negation so only the public cert commits) ensure a key
 copied into the tree is never committed.
 
-## 3. Signing updates at publish time
+## 3. Signing updates at publish time (self-hosted — no EAS Update)
 
-`eas update` must sign with the private key, so the embedded cert accepts it:
+Delivery is **self-hosted**: no hosted EAS Update (`u.expo.dev`), no paid plan.
+The publish pipeline (`.github/workflows/mobile-release.yml`, `kind=ota`) runs
+entirely in CI and the request-serving backend never holds a private key — it
+stores and serves the exact pre-signed bytes.
 
-```bash
-eas update --channel production --branch production \
-  --private-key-path ~/panditji-prod-backups/codesigning/<app>/private-key.pem \
-  --message "…"
-```
+Flow (per app, per channel):
 
-In CI, store the private key as an encrypted secret
-(`EXPO_CODE_SIGNING_PRIVATE_KEY_CUSTOMER` / `…_PARTNER`), write it to a temp file
-for the `eas update` step, and delete it afterwards. **Never** expose it to the
-app bundle, the website, or logs.
+1. `expo export --platform android` produces the JS bundle + assets (`dist/`).
+2. `scripts/ota/ci_sign_update.py prepare` builds the Expo Updates Protocol
+   manifest (asset URLs → a GitHub Release; each `hash` = base64url SHA-256 of
+   the bytes), **signs** the exact served bytes with the private key
+   (RSASSA-PKCS1-v1_5 / SHA-256), and **verifies** that signature against the
+   app's committed `certs/certificate.pem` — **fail-closed**: if it does not
+   verify (key ≠ embedded cert) the job aborts and nothing is uploaded.
+3. The bundle + assets are uploaded to a **draft GitHub Release** (durable,
+   free, no Vercel egress for binaries).
+4. The signed manifest is registered as a **DRAFT** in the backend via the
+   scoped `X-Release-Token` (`POST /api/v1/admin/ota-updates/register`). It is
+   never published by CI; an owner approves + publishes it in the CRM
+   (production is owner-gated).
+
+The private keys are encrypted CI secrets
+(`EXPO_CODE_SIGNING_PRIVATE_KEY_CUSTOMER` / `…_PARTNER`) passed to the signer via
+an environment variable only; they are **never** written to the app bundle, the
+website, a public manifest/asset URL, or the logs. The signing algorithm matches
+`backend/app/services/ota_signing.py` byte-for-byte, cross-checked by
+`backend/tests/test_ota_ci_signing.py` (CI-signed manifests verify with the same
+code path the installed app runs).
+
+> The legacy `eas update --private-key-path …` command still works for anyone on
+> a paid EAS plan, but is **not** used by this project's pipeline.
 
 ## 4. Backup, recovery & rotation
 

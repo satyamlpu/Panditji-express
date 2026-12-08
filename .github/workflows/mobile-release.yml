@@ -2,7 +2,10 @@ name: Mobile Release (OTA / Native)
 
 # Controlled, MANUAL release pipeline for the Customer & Partner apps.
 # Never triggers on push — a commit is never auto-published to production.
-#   kind=ota    → eas update to a channel (class-C JS/asset change), code-signed
+#   kind=ota    → SELF-HOSTED code-signed update (class-C JS/asset change):
+#                 expo export → sign manifest in CI (fail-closed verify against
+#                 the committed cert) → upload bundle/assets to a GitHub Release
+#                 → register a DRAFT in the backend. No hosted EAS Update.
 #   kind=native → eas build (APK) → validate pkg-id + signing + checksum →
 #                 publish to a DRAFT GitHub Release (immutable versioned asset) →
 #                 register that durable URL as a DRAFT in the backend.
@@ -82,13 +85,25 @@ jobs:
           npm ci
           npx tsc --noEmit
 
-  # 2a) OTA publish (class C) — code-signed, approval-gated for production.
+  # 2a) OTA publish (class C) — SELF-HOSTED, code-signed, approval-gated.
+  #
+  # No hosted EAS Update (no u.expo.dev, no paid plan). The bundle is exported
+  # locally, the manifest is signed IN CI with the private key (kept only as an
+  # encrypted secret), the signature is VERIFIED against the app's committed
+  # public cert (fail-closed), the bundle+assets are uploaded to a durable
+  # GitHub Release (no Vercel egress), and the signed manifest is registered as
+  # a DRAFT in the backend via the scoped X-Release-Token. The request-serving
+  # backend never holds a private key — it stores and serves these exact
+  # pre-signed bytes. Production still requires owner approval + publish in the
+  # CRM; this job only ever creates a draft.
   ota:
     name: OTA update (${{ inputs.app }} → ${{ inputs.channel }})
     needs: verify
     if: ${{ inputs.kind == 'ota' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.channel == 'production' && 'production-release' || 'preview' }}
+    permissions:
+      contents: write # create a GitHub Release + upload the signed bundle/assets
     env:
       APP_DIR: ${{ inputs.app == 'customer' && 'customer-app' || 'pandit-app' }}
     steps:
@@ -96,25 +111,91 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Install EAS CLI
-        run: npm i -g eas-cli
-      - name: Publish code-signed OTA update
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install signer dependency
+        run: python -m pip install --quiet "cryptography>=44"
+      - name: Export update bundle (expo export)
+        id: export
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          npm ci
+          # runtimeVersion policy is appVersion, so the OTA runtime == app version.
+          RUNTIME="$(node -p "require('./app.json').expo.version")"
+          test -n "$RUNTIME" || { echo "could not read expo.version"; exit 1; }
+          echo "runtime=$RUNTIME" >> "$GITHUB_OUTPUT"
+          npx expo export --platform android --output-dir dist
+          test -f dist/metadata.json || { echo "expo export produced no metadata.json"; exit 1; }
+      - name: Build, sign (fail-closed verify) & register DRAFT
         working-directory: ${{ env.APP_DIR }}
         env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           CODE_SIGNING_KEY: ${{ inputs.app == 'customer' && secrets.EXPO_CODE_SIGNING_PRIVATE_KEY_CUSTOMER || secrets.EXPO_CODE_SIGNING_PRIVATE_KEY_PARTNER }}
+          BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+          GH_TOKEN: ${{ github.token }}
+          RUNTIME: ${{ steps.export.outputs.runtime }}
+          APP: ${{ inputs.app }}
+          CHANNEL: ${{ inputs.channel }}
+          MSG: ${{ inputs.message }}
         run: |
-          test -n "$EXPO_TOKEN" || { echo "EXPO_TOKEN not set"; exit 1; }
-          test -n "$CODE_SIGNING_KEY" || { echo "code-signing private key not set"; exit 1; }
-          npm ci
-          # Write the private key to a temp file only for the signing step.
-          KEYFILE="$(mktemp)"
-          printf '%s' "$CODE_SIGNING_KEY" > "$KEYFILE"
-          trap 'rm -f "$KEYFILE"' EXIT
-          eas update --channel "${{ inputs.channel }}" \
-            --private-key-path "$KEYFILE" \
-            --message "${{ inputs.message || format('release {0}', github.run_id) }}" \
-            --non-interactive
+          set -euo pipefail
+          test -n "$CODE_SIGNING_KEY"       || { echo "code-signing private key secret not set"; exit 1; }
+          test -n "$BACKEND_RELEASE_TOKEN"  || { echo "BACKEND_RELEASE_TOKEN not set"; exit 1; }
+          test -n "$BACKEND_URL"            || { echo "BACKEND_URL var not set"; exit 1; }
+
+          # Durable, immutable asset host: a GitHub Release. The tag is decided
+          # BEFORE signing so the manifest's asset URLs match what we upload.
+          TAG="ota-${APP}-${CHANNEL}-r${RUNTIME}-${GITHUB_RUN_ID}"
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+
+          # Build the manifest, sign the exact served bytes, and VERIFY the
+          # signature against the COMMITTED public cert. If it does not verify,
+          # the script exits non-zero and nothing is uploaded or registered.
+          python "$GITHUB_WORKSPACE/scripts/ota/ci_sign_update.py" prepare \
+            --dist dist \
+            --platform android \
+            --runtime "$RUNTIME" \
+            --asset-base-url "$BASE" \
+            --private-key "$CODE_SIGNING_KEY" \
+            --certificate certs/certificate.pem \
+            --out-dir ota-out
+
+          # Upload the signed bundle + assets to the (draft) Release.
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft \
+            --title "OTA ${APP} ${RUNTIME} (${CHANNEL}, run ${GITHUB_RUN_ID})" \
+            --notes "Self-hosted code-signed OTA bundle. Draft until owner publishes in the CRM." \
+            || true
+          while IFS= read -r f; do
+            [ -n "$f" ] && gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY" --clobber
+          done < ota-out/upload-files.txt
+
+          # Register the signed manifest as a DRAFT (scoped token, never a JWT).
+          # Production drafts still need owner approval + publish in the CRM.
+          UPDATE_ID="$(python -c "import json,sys;print(json.load(open('ota-out/manifest.json'))['id'])")"
+          jq -n \
+            --arg app "$APP" \
+            --arg ch "$CHANNEL" \
+            --arg rt "$RUNTIME" \
+            --arg uid "$UPDATE_ID" \
+            --rawfile body ota-out/manifest.json \
+            --rawfile sig ota-out/signature.txt \
+            --arg msg "${MSG:-OTA ${RUNTIME} ${CHANNEL} (run ${GITHUB_RUN_ID})}" \
+            '{app_type:$app, platform:"android", channel:$ch, runtime_version:$rt,
+              update_id:$uid, kind:"manifest", manifest_body:$body,
+              manifest_signature:($sig|rtrimstr("\n")), rollout_percent:100, message:$msg}' \
+            > register.json
+          code=$(curl -sS -o register-resp.json -w '%{http_code}' \
+            -X POST "${BACKEND_URL%/}/api/v1/admin/ota-updates/register" \
+            -H "Content-Type: application/json" \
+            -H "X-Release-Token: ${BACKEND_RELEASE_TOKEN}" \
+            --data @register.json)
+          echo "register HTTP $code"; cat register-resp.json
+          case "$code" in
+            201) echo "::notice::Registered draft OTA $UPDATE_ID ($APP $CHANNEL $RUNTIME). Approve+publish in the CRM." ;;
+            409) echo "::warning::Update already registered (duplicate id) — no-op." ;;
+            *)   echo "::error::register failed (HTTP $code)"; exit 1 ;;
+          esac
 
   # 2b) Native build (class D) → GitHub Release (draft) → backend DRAFT.
   native:
