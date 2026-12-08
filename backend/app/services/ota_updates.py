@@ -10,16 +10,37 @@ point: an update is NEVER served to an incompatible client.
 from __future__ import annotations
 
 import hashlib
+import logging
 from dataclasses import dataclass
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ota_update import OtaUpdate
 
+logger = logging.getLogger("panditji.ota")
+
 VALID_APP_TYPES = frozenset({"customer", "partner"})
 VALID_PLATFORMS = frozenset({"android", "ios"})
 VALID_CHANNELS = frozenset({"preview", "production"})
+
+
+def _is_undefined_ota_table(exc: Exception) -> bool:
+    """True iff the error is 'ota_update table does not exist'.
+
+    Lets the serve path degrade to '204 no update' (the client keeps its
+    embedded/current bundle) when the OTA migration has not been applied yet,
+    instead of surfacing a 500. Scoped narrowly to the missing-table case so
+    genuine query errors still propagate.
+      - PostgreSQL (psycopg): SQLSTATE 42P01 (undefined_table)
+      - SQLite: OperationalError 'no such table'
+    """
+    orig = getattr(exc, "orig", None)
+    if getattr(orig, "sqlstate", None) == "42P01":
+        return True
+    text = str(orig or exc).lower()
+    return "ota_update" in text and ("does not exist" in text or "no such table" in text)
 
 
 def rollout_bucket(update_id: str, install_id: str) -> int:
@@ -64,22 +85,34 @@ async def select_update(
     otherwise the newest **manifest** that the install's rollout bucket includes;
     otherwise a pre-signed **noUpdateAvailable** directive if one exists.
     """
-    rows = (
-        (
-            await session.execute(
-                select(OtaUpdate).where(
-                    OtaUpdate.app_type == app_type,
-                    OtaUpdate.platform == platform,
-                    OtaUpdate.channel == channel,
-                    OtaUpdate.runtime_version == runtime_version,
-                    OtaUpdate.is_active.is_(True),
-                    OtaUpdate.status == "published",
+    try:
+        rows = (
+            (
+                await session.execute(
+                    select(OtaUpdate).where(
+                        OtaUpdate.app_type == app_type,
+                        OtaUpdate.platform == platform,
+                        OtaUpdate.channel == channel,
+                        OtaUpdate.runtime_version == runtime_version,
+                        OtaUpdate.is_active.is_(True),
+                        OtaUpdate.status == "published",
+                    )
                 )
             )
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
-    )
+    except (ProgrammingError, OperationalError) as exc:
+        if _is_undefined_ota_table(exc):
+            # Migration not applied on this environment: behave as "no update"
+            # rather than 500, so a client never breaks on an un-migrated backend.
+            # Roll back the aborted transaction so the request can complete cleanly.
+            await session.rollback()
+            logger.warning(
+                "ota_update table absent (migration unapplied) — serving 'no update'"
+            )
+            return None
+        raise
 
     manifest = _newest([r for r in rows if r.kind == "manifest"])
     rollback = _newest([r for r in rows if r.kind == "rollback"])

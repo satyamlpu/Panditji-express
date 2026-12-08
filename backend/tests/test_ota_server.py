@@ -287,3 +287,19 @@ async def test_unacceptable_accept_header_406(client):
         headers=_headers(accept="text/html"),
     )
     assert r.status_code == 406
+
+
+async def test_unmigrated_backend_degrades_to_204(client):
+    """When the ota_update table is absent (OTA migration not yet applied on an
+    environment), the serve path must return 204 'no update' — NOT 500 — so a
+    self-hosted client never breaks on an un-migrated backend. Mirrors the live
+    gap found on prod before the OTA chain is applied."""
+    from tests.conftest import engine
+
+    # Drop ota_update to simulate the pre-migration state. The autouse _db
+    # fixture recreates all tables before the next test, so this is isolated.
+    async with engine.begin() as conn:
+        await conn.run_sync(OtaUpdate.__table__.drop, checkfirst=True)
+
+    r = await client.get("/api/v1/updates/customer/manifest", headers=_headers())
+    assert r.status_code == 204, r.text
