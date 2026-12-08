@@ -10,11 +10,8 @@ from __future__ import annotations
 import json
 import uuid
 
-import pytest_asyncio
-
 from app.core.config import settings
-from app.services import ota_admin
-from app.services.ota_signing import generate_keypair, sign_string
+from app.services.ota_signing import sign_string
 from tests.conftest import ADMIN_EMAIL
 
 OTHER_OWNER = "someone-else@panditjiexpress.in"
@@ -47,19 +44,6 @@ def _manifest(runtime: str = "1.0.1") -> str:
 def _directive(kind: str) -> str:
     t = "rollBackToEmbedded" if kind == "rollback" else "noUpdateAvailable"
     return json.dumps({"type": t}, separators=(",", ":"))
-
-
-@pytest_asyncio.fixture
-async def ota_env(tmp_path, monkeypatch):
-    """Two distinct app certs + their private keys; backend points at them."""
-    priv_c, cert_c = generate_keypair("customer")
-    priv_p, cert_p = generate_keypair("partner")
-    (tmp_path / "customer.pem").write_bytes(cert_c)
-    (tmp_path / "partner.pem").write_bytes(cert_p)
-    monkeypatch.setattr(settings, "ota_cert_dir", str(tmp_path))
-    ota_admin._read_cert.cache_clear()
-    yield {"customer": priv_c, "partner": priv_p}
-    ota_admin._read_cert.cache_clear()
 
 
 async def _register(

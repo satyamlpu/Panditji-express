@@ -78,6 +78,52 @@ def require_verified_signature(row: OtaUpdate) -> None:
         )
 
 
+def manifest_launch_asset_url(manifest_body: str | None) -> str | None:
+    """The launchAsset URL from a stored manifest body, or None if absent."""
+    if not manifest_body:
+        return None
+    try:
+        manifest = json.loads(manifest_body)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None
+    launch = manifest.get("launchAsset") if isinstance(manifest, dict) else None
+    if isinstance(launch, dict):
+        url = launch.get("url")
+        return url if isinstance(url, str) and url else None
+    return None
+
+
+async def launch_asset_reachable(manifest_body: str | None, *, timeout: float) -> tuple[bool, str]:
+    """Confirm the manifest's launch asset is PUBLICLY downloadable before it goes
+    live. Returns ``(ok, detail)``.
+
+    Uses a HEAD (falling back to a 1-byte ranged GET for hosts that reject HEAD)
+    and follows redirects — GitHub release-download URLs 302 to an object store.
+    A *draft* GitHub Release returns 404 for anonymous requests, so this catches
+    the "published in the CRM but the Release is still a draft" mistake. The probe
+    sends no credentials and never streams the bundle body through the backend, so
+    it honours the no-Vercel-egress and no-credential-exposure constraints.
+    """
+    import httpx
+
+    url = manifest_launch_asset_url(manifest_body)
+    if not url:
+        return False, "manifest has no launchAsset.url to verify"
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=timeout) as client:
+            resp = await client.head(url)
+            if resp.status_code in (403, 405, 501):
+                # Some object stores reject HEAD; confirm with a 1-byte ranged GET
+                # so the full bundle is never downloaded.
+                resp = await client.get(url, headers={"Range": "bytes=0-0"})
+    except httpx.HTTPError as exc:
+        return False, f"asset host unreachable ({exc.__class__.__name__})"
+    if resp.status_code in (200, 206):
+        return True, ""
+    hint = " (is the GitHub Release still a draft?)" if resp.status_code == 404 else ""
+    return False, f"launch asset is not public: HTTP {resp.status_code}{hint}"
+
+
 # Fields an owner approval is bound to. If ANY of these changes, the approval is
 # stale: it must be cleared on edit, and a mismatch at publish time is refused.
 def approval_digest(row: OtaUpdate) -> str:

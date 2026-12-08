@@ -22,6 +22,12 @@ os.environ.setdefault("OTP_PROVIDER", "dev")
 os.environ.setdefault("DEV_OTP_ALLOWED_NUMBERS", "*")
 os.environ.setdefault("DEV_OTP_CODE", "000000")
 
+# OTA publish tests register manifests whose asset URLs are placeholder/example
+# hosts with no real bytes behind them. Disable the pre-activation reachability
+# probe by default so the suite needs no network; the dedicated gate test
+# (test_ota_asset_gate.py) re-enables it and stubs the probe to assert behaviour.
+os.environ.setdefault("OTA_VERIFY_ASSET_AVAILABILITY", "0")
+
 from app.core.config import settings
 from app.core.constants import AdminStatus, ContentStatus, Role
 from app.core.security import hash_password
@@ -30,6 +36,8 @@ from app.db.session import get_session
 from app.main import app
 from app.models.admin_user import AdminUser
 from app.models.service import Service
+from app.services import ota_admin
+from app.services.ota_signing import generate_keypair
 
 # Normalised by Settings (e.g. postgres:// → postgresql+psycopg://).
 TEST_DB_URL = settings.database_url
@@ -126,3 +134,20 @@ async def admin_token(client: AsyncClient) -> str:
     )
     assert res.status_code == 200, res.text
     return res.json()["access_token"]
+
+
+@pytest_asyncio.fixture
+async def ota_env(tmp_path, monkeypatch) -> AsyncGenerator[dict, None]:
+    """Two DISTINCT app certs + their private keys; the backend points at them.
+
+    Shared by the OTA lifecycle and asset-gate suites so signing/verification is
+    exercised for real (including cross-app isolation) without the production key.
+    """
+    priv_c, cert_c = generate_keypair("customer")
+    priv_p, cert_p = generate_keypair("partner")
+    (tmp_path / "customer.pem").write_bytes(cert_c)
+    (tmp_path / "partner.pem").write_bytes(cert_p)
+    monkeypatch.setattr(settings, "ota_cert_dir", str(tmp_path))
+    ota_admin._read_cert.cache_clear()
+    yield {"customer": priv_c, "partner": priv_p}
+    ota_admin._read_cert.cache_clear()

@@ -59,6 +59,16 @@ Flow (per app, per channel):
    never published by CI; an owner approves + publishes it in the CRM
    (production is owner-gated).
 
+**Publish the GitHub Release before publishing in the CRM.** A draft Release's
+asset URLs return `404` to anonymous clients. Before the backend marks an update
+**active**, `publish_update` probes the manifest's launch-asset URL (a read-only
+`HEAD` / 1-byte ranged `GET`, following redirects — no credentials sent, the
+bundle is never streamed through the backend) and **refuses to activate**
+(`409 assets_unreachable`) if it is not publicly downloadable. So the correct
+order is: **publish the GitHub Release → then Approve + Publish in the CRM.** The
+probe is controlled by `OTA_VERIFY_ASSET_AVAILABILITY` (default on; set to `0`
+only in dev/test where asset hosts are not real).
+
 The private keys are encrypted CI secrets
 (`EXPO_CODE_SIGNING_PRIVATE_KEY_CUSTOMER` / `…_PARTNER`) passed to the signer via
 an environment variable only; they are **never** written to the app bundle, the
