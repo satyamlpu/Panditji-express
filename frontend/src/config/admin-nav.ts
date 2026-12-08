@@ -81,6 +81,7 @@ export const WEBSITE_NAV: NavItem[] = [
   { href: "/admin/homepage", label: "Homepage", icon: "homepage", roles: ["admin", "marketing"] },
   { href: "/admin/media", label: "Media Library", icon: "media", roles: ["admin", "marketing"] },
   { href: "/admin/releases", label: "App Releases", icon: "app", roles: ["admin"] },
+  { href: "/admin/app-updates", label: "App Updates & OTA", icon: "app", roles: ["admin"] },
   { href: "/admin/app-config", label: "App Config & Flags", icon: "settings", roles: ["admin"] },
   { href: "/admin/seo", label: "SEO", icon: "seo", roles: ["admin", "marketing"] },
   { href: "/admin/enquiries", label: "Enquiries", icon: "enquiries", roles: ["admin", "marketing", "support"] },
