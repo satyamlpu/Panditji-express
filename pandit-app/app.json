@@ -3,12 +3,12 @@
     "name": "Pandit Ji Partner",
     "slug": "pandit-app",
     "scheme": "panditjipartner",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "runtimeVersion": {
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/c45a1991-1796-4768-9cb9-3f85fb8520ab",
+      "url": "https://panditji-express2.vercel.app/api/v1/updates/partner/manifest",
       "enabled": true,
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0,
@@ -28,7 +28,7 @@
     },
     "android": {
       "package": "com.panditjiexpress.partner",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",

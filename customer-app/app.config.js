@@ -55,9 +55,20 @@ module.exports = ({ config }) => {
     process.env.GOOGLE_SERVICES_JSON || path.join(__dirname, "google-services.json");
   const hasGoogleServices = fs.existsSync(googleServicesFile);
 
+  // Self-hosted OTA: app.json carries the production manifest URL. For local or
+  // isolated-backend development, EXPO_PUBLIC_OTA_UPDATE_URL repoints the client
+  // at a test backend (e.g. http://10.0.2.2:8099/api/v1/updates/customer/manifest
+  // from the Android emulator) WITHOUT editing the committed config. The channel
+  // still comes from the EAS build profile (expo-updates sends expo-channel-name).
+  const otaUpdateUrl = process.env.EXPO_PUBLIC_OTA_UPDATE_URL || "";
+  const updates = otaUpdateUrl
+    ? { ...(config.updates || {}), url: otaUpdateUrl }
+    : config.updates;
+
   return {
     ...config,
     plugins,
+    ...(updates ? { updates } : {}),
     android: {
       ...(config.android || {}),
       ...(hasGoogleServices ? { googleServicesFile } : {}),
