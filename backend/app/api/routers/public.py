@@ -12,7 +12,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.api.deps import client_ip
 from app.api.serializers import category_ref, service_public
@@ -77,23 +79,53 @@ _PUBLISHED = ContentStatus.PUBLISHED
 _distribution_ready = False
 
 
-def _app_release_has_distribution(sync_conn) -> bool:
-    from sqlalchemy import inspect as _sa_inspect
-
-    cols = {c["name"] for c in _sa_inspect(sync_conn).get_columns("app_release")}
-    return "distribution" in cols
+# The public release/update-policy responses + the policy evaluator read these
+# AppRelease columns — never ``distribution``. Loading only these keeps the
+# ``distribution`` column out of the emitted SELECT, so an ORM entity query works
+# whether or not migration c1d2e3f4a5b6 has been applied. (The ``distribution``
+# WHERE filter is still applied, but only once the column is confirmed present.)
+def _public_release_load():
+    return load_only(
+        AppRelease.app_type,
+        AppRelease.platform,
+        AppRelease.channel,
+        AppRelease.version,
+        AppRelease.build_number,
+        AppRelease.download_url,
+        AppRelease.checksum_sha256,
+        AppRelease.release_notes,
+        AppRelease.release_notes_hi,
+        AppRelease.min_supported_version,
+        AppRelease.min_android,
+        AppRelease.size_bytes,
+        AppRelease.play_store_url,
+        AppRelease.app_store_url,
+        AppRelease.release_date,
+        AppRelease.is_active,
+        AppRelease.is_mandatory,
+        AppRelease.status,
+        AppRelease.runtime_version,
+    )
 
 
 async def _distribution_filter_ready(session: AsyncSession) -> bool:
+    """Whether the ``app_release.distribution`` column exists in this DB.
+
+    Probes with a zero-row ``SELECT distribution`` — a pure-async query (no
+    ``run_sync``/greenlet, which the serverless runtime does not support) that is
+    dialect-agnostic (Postgres + SQLite). A missing column raises at execution;
+    we roll back the aborted transaction and report the column absent. Latches
+    True on first success so the cost is paid at most once per process.
+    """
     global _distribution_ready
     if _distribution_ready:
         return True
-    present = await session.run_sync(
-        lambda s: _app_release_has_distribution(s.connection())
-    )
-    if present:
+    try:
+        await session.execute(select(AppRelease.distribution).limit(0))
         _distribution_ready = True
-    return present
+    except (ProgrammingError, OperationalError):
+        await session.rollback()
+    return _distribution_ready
 
 
 @router.get("/app-releases", response_model=list[AppReleasePublic])
@@ -114,6 +146,7 @@ async def public_app_releases(
         (
             await session.execute(
                 select(AppRelease)
+                .options(_public_release_load())
                 .where(*conds)
                 .order_by(AppRelease.app_type, AppRelease.platform, AppRelease.channel)
             )
@@ -166,7 +199,13 @@ async def public_app_update_policy(
         # updates through the Store, not this endpoint.
         conds.append(AppRelease.distribution == "website_apk")
     rows = (
-        (await session.execute(select(AppRelease).where(*conds))).scalars().all()
+        (
+            await session.execute(
+                select(AppRelease).options(_public_release_load()).where(*conds)
+            )
+        )
+        .scalars()
+        .all()
     )
     maintenance = await app_update.load_maintenance(session, app_type)
     return app_update.evaluate_update_policy(
