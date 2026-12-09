@@ -20,6 +20,7 @@ export const ENDPOINTS = {
   },
   partner: {
     profile: `${V1}/partner/profile`,
+    accountDelete: `${V1}/partner/account/delete`,
     onboard: `${V1}/partner/onboard`,
     availability: `${V1}/partner/availability`,
     heartbeat: `${V1}/partner/heartbeat`,

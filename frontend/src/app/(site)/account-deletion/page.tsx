@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AccountDeletionForm } from "@/components/site/AccountDeletionForm";
 
 // Self-contained (not CMS-backed) so the Google Play required "delete account"
 // URL is always reachable even before CMS content is authored. Content is
@@ -34,27 +35,26 @@ export default function AccountDeletionPage() {
         <h2 className="text-xl font-semibold text-gray-900">
           How to request deletion
         </h2>
-        <ul className="list-disc space-y-2 pl-6 text-gray-700">
-          <li>
-            <strong>In the app:</strong> open <em>Profile → Delete account</em>{" "}
-            and confirm. Your request is recorded and processed as described
-            below.
-          </li>
-          <li>
-            <strong>By email:</strong> write to{" "}
-            <a
-              className="text-orange-600 underline"
-              href={`mailto:${SUPPORT_EMAIL}?subject=Account%20deletion%20request`}
-            >
-              {SUPPORT_EMAIL}
-            </a>{" "}
-            from the phone number or email on your account, or use our{" "}
-            <a className="text-orange-600 underline" href="/contact-us">
-              contact page
-            </a>
-            . We may verify your identity before deleting.
-          </li>
-        </ul>
+        <p className="text-gray-700">
+          <strong>Fastest — in the app:</strong> open{" "}
+          <em>Profile → Delete account</em> and confirm. Because you are signed
+          in, your account and personal data are deleted immediately.
+        </p>
+        <p className="text-gray-700">
+          <strong>Or request it here.</strong> Submit the form below and we will
+          verify your identity and delete your account and data. You can also
+          email{" "}
+          <a
+            className="text-orange-600 underline"
+            href={`mailto:${SUPPORT_EMAIL}?subject=Account%20deletion%20request`}
+          >
+            {SUPPORT_EMAIL}
+          </a>
+          .
+        </p>
+        <div className="mt-4 rounded-xl border border-gray-200 p-5">
+          <AccountDeletionForm />
+        </div>
       </section>
 
       <section className="mt-8 space-y-3">

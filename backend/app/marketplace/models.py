@@ -624,3 +624,49 @@ class MpRefreshToken(UUIDPk, Timestamps, Base):
     principal_kind: Mapped[str] = mapped_column(nullable=False)  # customer / pandit
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class AccountDeletionRequest(UUIDPk, Timestamps, Base):
+    """Audit + lifecycle record for a user's account-deletion request.
+
+    Two sources:
+      • ``in_app`` — raised by an authenticated user from inside the app; identity
+        is proven by the access token, so erasure runs immediately and the row is
+        stored as ``completed`` (the record itself carries NO personal data — the
+        contact is kept only long enough to confirm, then is a tombstone).
+      • ``web`` — raised from the public website deletion page by someone who is
+        not signed in; stored as ``requested`` for operator verification before any
+        data is touched. This is the genuine request mechanism Google Play requires.
+
+    ``principal_id`` is deliberately NOT a foreign key: the principal row is
+    anonymised/retained for financial integrity, and the request must outlive it.
+    """
+
+    __tablename__ = "mp_account_deletion_request"
+    __table_args__ = (
+        CheckConstraint(
+            "app_type IN ('customer', 'partner')",
+            name="ck_acct_del_app_type",
+        ),
+        CheckConstraint(
+            "source IN ('in_app', 'web')", name="ck_acct_del_source"
+        ),
+        CheckConstraint(
+            "status IN ('requested', 'completed', 'rejected')",
+            name="ck_acct_del_status",
+        ),
+        Index("ix_acct_del_status", "status"),
+    )
+
+    app_type: Mapped[str] = mapped_column(nullable=False)  # customer | partner
+    source: Mapped[str] = mapped_column(nullable=False)  # in_app | web
+    status: Mapped[str] = mapped_column(default="requested", nullable=False)
+    # Set only for in-app requests (identity proven). Not an FK — see docstring.
+    principal_id: Mapped[uuid.UUID | None] = mapped_column(GUID(), nullable=True, index=True)
+    # Phone/email the requester supplied (web) or the account phone (in-app). For
+    # completed in-app rows this is a verification tombstone, not live contact data.
+    contact: Mapped[str | None] = mapped_column(nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    processed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

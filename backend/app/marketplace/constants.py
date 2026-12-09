@@ -188,6 +188,8 @@ class MpAudit:
     TICKET_CREATE = "mp.ticket.create"
     TICKET_UPDATE = "mp.ticket.update"
     CUSTOMER_UPDATE = "mp.customer.update"
+    ACCOUNT_DELETE = "mp.account.delete"
+    ACCOUNT_DELETE_REQUEST = "mp.account.delete_request"
     CUSTOMER_SUSPEND = "mp.customer.suspend"
     CUSTOMER_REACTIVATE = "mp.customer.reactivate"
     CUSTOMER_EXPORT = "mp.customer.export"

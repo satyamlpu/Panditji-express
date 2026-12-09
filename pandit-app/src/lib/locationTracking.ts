@@ -144,8 +144,16 @@ function clearStaleTimer() {
 export async function startJobTracking(cbs: {
   onFix: (fix: LocationFix) => void;
   onStatus: (status: LocationStatus) => void;
+  /**
+   * Google Play policy gate: resolve `true` only after the user has seen the
+   * prominent background-location disclosure and tapped Allow. Called IMMEDIATELY
+   * before the OS background-permission request. If omitted or it resolves
+   * `false`, background updates are never requested (foreground sharing still
+   * runs). Not called when background permission is already granted.
+   */
+  confirmBackground?: () => Promise<boolean>;
 }): Promise<TrackingHandle> {
-  const { onFix, onStatus } = cbs;
+  const { onFix, onStatus, confirmBackground } = cbs;
 
   if (!isNative) {
     onStatus("unsupported");
@@ -217,10 +225,16 @@ export async function startJobTracking(cbs: {
     const current = await Location.getBackgroundPermissionsAsync();
     let granted = current.status === "granted";
     if (!granted && current.canAskAgain) {
-      // On Android 11+ this opens the system settings page; the permission
-      // strings in the config plugin explain why beforehand.
-      const asked = await Location.requestBackgroundPermissionsAsync();
-      granted = asked.status === "granted";
+      // Play policy: show the prominent in-app disclosure and get an explicit
+      // "Allow" BEFORE requesting the background permission. No disclosure
+      // (or a decline) ⇒ never request it; foreground sharing still runs.
+      const consented = confirmBackground ? await confirmBackground() : false;
+      if (consented) {
+        // On Android 11+ this opens the system settings page; the permission
+        // strings in the config plugin explain why beforehand.
+        const asked = await Location.requestBackgroundPermissionsAsync();
+        granted = asked.status === "granted";
+      }
     }
     if (granted) {
       const already = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(

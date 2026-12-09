@@ -21,6 +21,7 @@ export const ENDPOINTS = {
       `${V1}/discovery/pandits?service_slug=${encodeURIComponent(slug)}&lat=${lat}&lng=${lng}`,
   },
   profile: `${V1}/customer/profile`,
+  accountDelete: `${V1}/customer/account/delete`,
   addresses: `${V1}/customer/addresses`,
   notifications: {
     list: `${V1}/customer/notifications`,

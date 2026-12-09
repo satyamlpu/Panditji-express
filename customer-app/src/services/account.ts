@@ -24,6 +24,10 @@ export const profileService = {
   update(input: UpdateProfileInput) {
     return api.patch<Profile>(ENDPOINTS.profile, input);
   },
+  /** Permanently delete the signed-in account and personal data (immediate). */
+  deleteAccount() {
+    return api.post<{ status: string; deleted_at?: string }>(ENDPOINTS.accountDelete);
+  },
 };
 
 export const addressesService = {

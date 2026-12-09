@@ -38,9 +38,18 @@ Customer app declares **no** background location, **no** foreground service.
 Explicit `android.permissions` in `app.json`:
 `android.permission.POST_NOTIFICATIONS`, `android.permission.VIBRATE`.
 Plugins: `expo-router`, `expo-secure-store`, `@sentry/react-native`,
-`expo-status-bar`, `expo-audio` (`enableBackgroundPlayback: false`),
-`expo-notifications` (custom `offer_alert.wav` sound), plus `expo-location`
-(background enabled) and `react-native-maps` added in `app.config.js`.
+`expo-status-bar`, `expo-audio` (`enableBackgroundPlayback: false`,
+**`recordAudioAndroid: false`**), `expo-notifications` (custom
+`offer_alert.wav` sound), plus `expo-location` (background enabled) and
+`react-native-maps` added in `app.config.js`.
+
+> **RECORD_AUDIO removed (2026-12-09).** `expo-audio` defaults
+> `recordAudioAndroid` to `true`, which injects `android.permission.RECORD_AUDIO`
+> even when the app only *plays* audio. The app never records: it plays the
+> temple-bell / offer-alert sound and notification tones only. Setting
+> `recordAudioAndroid: false` drops `RECORD_AUDIO` from the merged manifest while
+> leaving playback intact (playback and `expo-notifications` sounds do not need
+> the microphone). Confirm `RECORD_AUDIO` is absent in the EAS build manifest.
 
 | Permission | Source | Why (code evidence) | Play policy implication |
 |---|---|---|---|
@@ -63,10 +72,14 @@ approval:
 1. **Prominent in-app disclosure** shown *before* the system always-allow
    prompt, naming the app, that location is collected in the background, and the
    purpose ("share your live ETA with the customer while you travel to an active
-   booking"). The config plugin already carries
-   `locationAlwaysAndWhenInUsePermission` text, but Play's prominent-disclosure
-   must be an in-app screen, not just the OS permission string. **NEEDS OWNER
-   CONFIRMATION** that this disclosure screen is implemented before the prompt.
+   booking"). **IMPLEMENTED (2026-12-09).** `BackgroundLocationDisclosure`
+   (`src/components/BackgroundLocationDisclosure.tsx`) is a dedicated in-app
+   modal stating what/when (incl. background & screen-off)/why/how-to-disable;
+   `startJobTracking` only calls `requestBackgroundPermissionsAsync` after this
+   modal returns an explicit Allow (`src/lib/locationTracking.ts`,
+   `confirmBackground` gate — covered by
+   `src/lib/__tests__/bg-location-consent.test.ts`). The OS permission string
+   (`locationAlwaysAndWhenInUsePermission`) remains as the secondary layer.
 2. **Play Console Location declaration** — select background use, describe the
    core feature, and confirm it is the minimum needed. Evidence that background
    is opt-in and booking-scoped (409 gate) supports the "core feature" case.
