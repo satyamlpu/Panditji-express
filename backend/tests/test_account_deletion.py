@@ -140,6 +140,76 @@ async def test_public_web_deletion_request_records(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_authenticated_deletion_is_isolated_to_caller(client: AsyncClient):
+    """Deleting A must not touch B's data, and B keeps working."""
+    tok_a, aid = await _token(client, "+919900000011", "customer")
+    tok_b, bid = await _token(client, "+919900000012", "customer")
+    await client.patch("/api/v1/mp/customer/profile", headers=_auth(tok_a), json={"name": "Asha"})
+    await client.patch("/api/v1/mp/customer/profile", headers=_auth(tok_b), json={"name": "Bhavna"})
+    await client.post(
+        "/api/v1/mp/customer/push-token",
+        headers=_auth(tok_b),
+        json={"token": "ExponentPushToken[keep-b-456]", "platform": "android"},
+    )
+
+    r = await client.post("/api/v1/mp/customer/account/delete", headers=_auth(tok_a))
+    assert r.status_code == 200, r.text
+
+    # B is entirely unaffected: still authenticates, name + push token intact.
+    prof_b = await client.get("/api/v1/mp/customer/profile", headers=_auth(tok_b))
+    assert prof_b.status_code == 200, prof_b.text
+    assert prof_b.json()["name"] == "Bhavna"
+
+    import uuid as _uuid
+
+    async with TestSession() as s:
+        b_tokens = (
+            await s.execute(select(PushToken).where(PushToken.principal_id == _uuid.UUID(bid)))
+        ).scalars().all()
+        assert len(b_tokens) == 1  # B's token preserved
+        a_reqs = (
+            await s.execute(
+                select(AccountDeletionRequest).where(
+                    AccountDeletionRequest.principal_id == _uuid.UUID(aid)
+                )
+            )
+        ).scalars().all()
+        assert len(a_reqs) == 1  # only A recorded
+        b_reqs = (
+            await s.execute(
+                select(AccountDeletionRequest).where(
+                    AccountDeletionRequest.principal_id == _uuid.UUID(bid)
+                )
+            )
+        ).scalars().all()
+        assert b_reqs == []
+
+
+@pytest.mark.asyncio
+async def test_second_deletion_is_blocked_after_suspension(client: AsyncClient):
+    """Duplicate deletion is a no-op: the suspended account can't re-authenticate."""
+    tok, _cid = await _token(client, "+919900000013", "customer")
+    r1 = await client.post("/api/v1/mp/customer/account/delete", headers=_auth(tok))
+    assert r1.status_code == 200, r1.text
+    # The same access token is now rejected (status suspended, re-read on auth),
+    # so a repeat delete cannot run twice.
+    r2 = await client.post("/api/v1/mp/customer/account/delete", headers=_auth(tok))
+    assert r2.status_code in (401, 403), r2.text
+
+    import uuid as _uuid
+
+    async with TestSession() as s:
+        reqs = (
+            await s.execute(
+                select(AccountDeletionRequest).where(
+                    AccountDeletionRequest.principal_id == _uuid.UUID(_cid)
+                )
+            )
+        ).scalars().all()
+        assert len(reqs) == 1  # exactly one completion record, not two
+
+
+@pytest.mark.asyncio
 async def test_web_deletion_request_honeypot_silently_ok(client: AsyncClient):
     r = await client.post(
         "/api/v1/public/account-deletion-request",
