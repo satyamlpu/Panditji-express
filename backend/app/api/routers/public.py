@@ -7,8 +7,10 @@ invisible to the public and absent from the sitemap.
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -352,6 +354,51 @@ async def public_categories(
         )
         for c in cats
     ]
+
+
+class AccountDeletionRequestIn(BaseModel):
+    """Public (unauthenticated) account-deletion request from the website."""
+
+    app_type: Literal["customer", "partner"]
+    contact: str = Field(min_length=3, max_length=320)
+    # Honeypot: real users never fill this hidden field.
+    website: str | None = None
+
+
+@router.post("/account-deletion-request", response_model=MessageResponse, status_code=201)
+async def submit_account_deletion_request(
+    payload: AccountDeletionRequestIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> MessageResponse:
+    """Record a genuine deletion request from the public website deletion page.
+
+    This does NOT erase data (the requester is not authenticated); it creates a
+    verified-by-operator request. Authenticated in-app deletion erases
+    immediately via the app's own Delete-account action.
+    """
+    if payload.website:
+        return MessageResponse(message="Your deletion request has been received.")
+    ip = client_ip(request)
+    if not await rate_limit(
+        f"acct_del:{ip}", settings.rate_limit_enquiry_per_hour, window_seconds=3600
+    ):
+        raise APIError(
+            "Too many requests from this device. Please try again later.",
+            code="rate_limited",
+            status_code=429,
+        )
+    from app.marketplace import account_deletion
+
+    await account_deletion.record_web_request(
+        session, app_type=payload.app_type, contact=payload.contact
+    )
+    return MessageResponse(
+        message=(
+            "Your deletion request has been received. We will verify your identity "
+            "and delete your account and data within 30 days."
+        )
+    )
 
 
 @router.post("/enquiries", response_model=MessageResponse, status_code=201)

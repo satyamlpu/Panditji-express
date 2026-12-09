@@ -13,7 +13,7 @@ from app.core.config import settings
 from app.core.constants import ContentStatus
 from app.core.errors import APIError, NotFoundError
 from app.db.session import get_session
-from app.marketplace import dispatch, push, support
+from app.marketplace import account_deletion, dispatch, push, support
 from app.marketplace.constants import (
     Availability,
     BookingStatus,
@@ -696,3 +696,29 @@ async def delete_push_token(
 ) -> dict:
     await push.unregister(session, token=token)
     return {"ok": True}
+
+
+@router.post("/account/delete")
+async def delete_account(
+    request: Request,
+    me: CurrentPandit = Depends(get_current_pandit),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Permanently delete the signed-in partner's account and personal data.
+
+    Identity is proven by the access token, so erasure runs immediately: name,
+    phone, live location, verification (KYC) documents, device push tokens and
+    sessions are removed; financial records are retained but anonymised. Refuses
+    while a booking is still active.
+    """
+    result = await account_deletion.delete_pandit_account(session, pandit_id=me.id)
+    await audit(
+        session,
+        action=MpAudit.ACCOUNT_DELETE,
+        actor_id=me.id,
+        entity="mp_pandit",
+        entity_id=me.id,
+        ip=client_ip(request),
+        meta={"source": "in_app"},
+    )
+    return result

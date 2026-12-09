@@ -14,7 +14,7 @@ from app.core.constants import ContentStatus
 from app.core.errors import APIError, NotFoundError
 from app.core.ratelimit import rate_limit
 from app.db.session import get_session
-from app.marketplace import dispatch, finance, push, support
+from app.marketplace import account_deletion, dispatch, finance, push, support
 from app.marketplace.constants import (
     BookingMode,
     BookingStatus,
@@ -532,6 +532,31 @@ async def delete_push_token(
 ) -> dict:
     await push.unregister(session, token=token)
     return {"ok": True}
+
+
+@router.post("/account/delete")
+async def delete_account(
+    request: Request,
+    me: CurrentCustomer = Depends(get_current_customer),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Permanently delete the signed-in customer's account and personal data.
+
+    Identity is proven by the access token, so erasure runs immediately: name,
+    phone, saved addresses, device push tokens and sessions are removed; financial
+    records are retained but anonymised. Refuses while a booking is still active.
+    """
+    result = await account_deletion.delete_customer_account(session, customer_id=me.id)
+    await audit(
+        session,
+        action=MpAudit.ACCOUNT_DELETE,
+        actor_id=me.id,
+        entity="mp_customer",
+        entity_id=me.id,
+        ip=client_ip(request),
+        meta={"source": "in_app"},
+    )
+    return result
 
 
 @router.post("/support/tickets", response_model=TicketOut, status_code=201)
