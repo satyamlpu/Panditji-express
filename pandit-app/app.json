@@ -64,6 +64,14 @@
             "./assets/sounds/offer_alert.wav"
           ]
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Pandit Ji Partner to access your photos to upload verification documents.",
+          "cameraPermission": "Allow Pandit Ji Partner to use the camera to capture verification documents.",
+          "microphonePermission": false
+        }
       ]
     ],
     "extra": {
