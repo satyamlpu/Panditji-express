@@ -66,6 +66,35 @@ router = APIRouter(prefix="/api/v1/public", tags=["public"])
 
 _PUBLISHED = ContentStatus.PUBLISHED
 
+# Safe-ordering guard: the ``distribution`` channel column (migration
+# ``c1d2e3f4a5b6``) may not yet be applied to a database the current code is
+# deployed against (code-before-schema). Filtering on a missing column 500s, so
+# we apply the ``website_apk`` filter only once the column is observed. Before
+# the migration every row is implicitly a website APK (the Play/OTA channels
+# cannot exist without the column), so skipping the filter is semantically safe.
+# Latches True on first sighting and never regresses, so it self-heals the moment
+# the migration lands without a redeploy.
+_distribution_ready = False
+
+
+def _app_release_has_distribution(sync_conn) -> bool:
+    from sqlalchemy import inspect as _sa_inspect
+
+    cols = {c["name"] for c in _sa_inspect(sync_conn).get_columns("app_release")}
+    return "distribution" in cols
+
+
+async def _distribution_filter_ready(session: AsyncSession) -> bool:
+    global _distribution_ready
+    if _distribution_ready:
+        return True
+    present = await session.run_sync(
+        lambda s: _app_release_has_distribution(s.connection())
+    )
+    if present:
+        _distribution_ready = True
+    return present
+
 
 @router.get("/app-releases", response_model=list[AppReleasePublic])
 async def public_app_releases(
@@ -76,16 +105,16 @@ async def public_app_releases(
     Only ``is_active`` rows and only safe fields; a null ``download_url`` means
     the build is not yet available and the page shows a 'coming soon' state.
     """
+    conds = [AppRelease.is_active.is_(True)]
+    if await _distribution_filter_ready(session):
+        # Only website APKs are offered for direct download; Play AABs and OTA
+        # records are controlled and never public here.
+        conds.append(AppRelease.distribution == "website_apk")
     rows = (
         (
             await session.execute(
                 select(AppRelease)
-                .where(
-                    AppRelease.is_active.is_(True),
-                    # Only website APKs are offered for direct download; Play
-                    # AABs and OTA records are controlled and never public here.
-                    AppRelease.distribution == "website_apk",
-                )
+                .where(*conds)
                 .order_by(AppRelease.app_type, AppRelease.platform, AppRelease.channel)
             )
         )
@@ -127,21 +156,17 @@ async def public_app_update_policy(
     Governs NATIVE binary updates + maintenance only; OTA (JS) delivery is
     handled by expo-updates against the release channel, not this endpoint.
     """
+    conds = [
+        AppRelease.is_active.is_(True),
+        AppRelease.app_type == app_type,
+        AppRelease.platform == platform,
+    ]
+    if await _distribution_filter_ready(session):
+        # Native update policy tracks website-APK builds only; a Play install
+        # updates through the Store, not this endpoint.
+        conds.append(AppRelease.distribution == "website_apk")
     rows = (
-        (
-            await session.execute(
-                select(AppRelease).where(
-                    AppRelease.is_active.is_(True),
-                    # Native update policy tracks website-APK builds only; a Play
-                    # install updates through the Store, not this endpoint.
-                    AppRelease.distribution == "website_apk",
-                    AppRelease.app_type == app_type,
-                    AppRelease.platform == platform,
-                )
-            )
-        )
-        .scalars()
-        .all()
+        (await session.execute(select(AppRelease).where(*conds))).scalars().all()
     )
     maintenance = await app_update.load_maintenance(session, app_type)
     return app_update.evaluate_update_policy(
