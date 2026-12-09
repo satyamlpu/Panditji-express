@@ -44,6 +44,11 @@ os.environ.setdefault("OTA_VERIFY_ASSET_AVAILABILITY", "0")
 os.environ.setdefault("RELEASE_VERIFY_ASSET_AVAILABILITY", "0")
 
 VERSIONS_DIR = Path(__file__).resolve().parent.parent / "alembic" / "versions"
+# Ensure the backend package root (…/backend, containing ``app``) is importable
+# regardless of cwd/PYTHONPATH, so the --probe subprocess can import the app.
+BACKEND_ROOT = Path(__file__).resolve().parent.parent
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
 
 # GET endpoints an app or the website hits unauthenticated. The gate fails on
 # any 5xx here; 4xx (e.g. 422 for omitted optional params) is acceptable.
