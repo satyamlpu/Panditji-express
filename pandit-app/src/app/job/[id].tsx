@@ -13,6 +13,7 @@ import {
   type TrackingHandle,
 } from "../../lib/locationTracking";
 import { NavigateMap } from "../../components/NavigateMap";
+import { BackgroundLocationDisclosure } from "../../components/BackgroundLocationDisclosure";
 import type { Booking } from "../../types";
 import {
   Button,
@@ -58,8 +59,24 @@ export default function Job() {
   const [eta, setEta] = useState<number | null>(null);
   const [routeText, setRouteText] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [disclosureVisible, setDisclosureVisible] = useState(false);
 
   const handleRef = useRef<TrackingHandle | null>(null);
+  // Bridges the modal's Allow/Not-now buttons back to the awaiting permission flow.
+  const bgConsentResolver = useRef<((v: boolean) => void) | null>(null);
+  const confirmBackground = useCallback(
+    () =>
+      new Promise<boolean>((resolve) => {
+        bgConsentResolver.current = resolve;
+        setDisclosureVisible(true);
+      }),
+    [],
+  );
+  const resolveDisclosure = useCallback((allowed: boolean) => {
+    setDisclosureVisible(false);
+    bgConsentResolver.current?.(allowed);
+    bgConsentResolver.current = null;
+  }, []);
   const lastRouteAt = useRef(0);
 
   // Partner navigation, an ongoing puja, and live location sharing are protected
@@ -160,7 +177,7 @@ export default function Job() {
     setSharing(true);
     setLocStatus("requesting");
     lastRouteAt.current = 0;
-    const handle = await startJobTracking({ onFix, onStatus });
+    const handle = await startJobTracking({ onFix, onStatus, confirmBackground });
     handleRef.current = handle;
     setBgTracking(handle.background);
   }
@@ -212,6 +229,11 @@ export default function Job() {
 
   return (
     <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.huge, gap: spacing.md }}>
+      <BackgroundLocationDisclosure
+        visible={disclosureVisible}
+        onAllow={() => resolveDisclosure(true)}
+        onDeny={() => resolveDisclosure(false)}
+      />
       <Card>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: spacing.sm }}>
           <Txt variant="h2" style={{ flex: 1 }}>

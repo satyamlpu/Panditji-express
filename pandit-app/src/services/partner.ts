@@ -21,6 +21,11 @@ export const partnerService = {
     return api.get<Pandit>(ENDPOINTS.partner.profile, opts);
   },
 
+  /** Permanently delete the signed-in Pandit account and personal data (immediate). */
+  deleteAccount() {
+    return api.post<{ status: string; deleted_at?: string }>(ENDPOINTS.partner.accountDelete);
+  },
+
   onboard(input: OnboardInput) {
     return api.post<Pandit>(ENDPOINTS.partner.onboard, input);
   },

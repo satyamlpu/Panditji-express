@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../../lib/api";
 import { CheckForUpdatesCard } from "../../components/updates/CheckForUpdates";
@@ -41,6 +41,34 @@ export default function Profile() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  // In-app account deletion (Play Store policy): confirm → authenticated erase
+  // on the backend → sign out. Active bookings block deletion with a 409.
+  const onDeleteAccount = () => {
+    Alert.alert(t("deleteAccountTitle"), t("deleteAccountBody"), [
+      { text: t("cancel"), style: "cancel" },
+      {
+        text: t("deleteAccountConfirm"),
+        style: "destructive",
+        onPress: async () => {
+          setDeleting(true);
+          try {
+            await profileService.deleteAccount();
+            await signOut();
+            router.replace("/login");
+          } catch (e) {
+            setDeleting(false);
+            const msg =
+              e instanceof ApiError && e.code === "active_bookings"
+                ? t("deleteAccountActiveBookings")
+                : t("deleteAccountError");
+            Alert.alert(t("deleteAccount"), msg);
+          }
+        },
+      },
+    ]);
+  };
 
   // Seed the editable form from each freshly loaded profile.
   const { data: me, error: loadError, reload: loadProfile, setData: setMe } = useResource(
@@ -169,6 +197,15 @@ export default function Profile() {
             await signOut();
             router.replace("/login");
           }}
+        />
+        <Button
+          label={t("deleteAccount")}
+          variant="ghost"
+          icon="warning"
+          loading={deleting}
+          disabled={deleting}
+          onPress={onDeleteAccount}
+          style={{ marginTop: spacing.xs }}
         />
         <Txt variant="caption" color={colors.inkMuted} style={{ textAlign: "center", marginTop: spacing.sm }}>
           Pandit Ji Express · Customer app

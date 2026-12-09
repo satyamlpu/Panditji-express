@@ -1,7 +1,8 @@
 import { router } from "expo-router";
 import { useEffect, useState, type ReactNode } from "react";
-import { ScrollView, Switch, View } from "react-native";
+import { Alert, ScrollView, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useI18n } from "../../lib/i18n";
 import { CheckForUpdatesCard } from "../../components/updates/CheckForUpdates";
@@ -42,6 +43,34 @@ export default function Profile() {
   // the toggle and the audio seam always agree.
   const [soundOn, setSoundOn] = useState(isOfferSoundEnabled());
   useEffect(() => subscribeOfferSound(setSoundOn), []);
+  const [deleting, setDeleting] = useState(false);
+
+  // In-app account deletion (Play Store policy): confirm → authenticated erase
+  // on the backend → sign out. Active bookings block deletion with a 409.
+  const onDeleteAccount = () => {
+    Alert.alert(t("deleteAccountTitle"), t("deleteAccountBody"), [
+      { text: t("cancel"), style: "cancel" },
+      {
+        text: t("deleteAccountConfirm"),
+        style: "destructive",
+        onPress: async () => {
+          setDeleting(true);
+          try {
+            await partnerService.deleteAccount();
+            await signOut();
+            router.replace("/login");
+          } catch (e) {
+            setDeleting(false);
+            const msg =
+              e instanceof ApiError && e.code === "active_bookings"
+                ? t("deleteAccountActiveBookings")
+                : t("deleteAccountError");
+            Alert.alert(t("deleteAccount"), msg);
+          }
+        },
+      },
+    ]);
+  };
 
   if (!me) return <Loading />;
 
@@ -199,13 +228,22 @@ export default function Profile() {
         <CheckForUpdatesCard />
 
         <Button
-          label="Sign out"
+          label={t("signOut")}
           variant="outline"
           icon="signout"
           onPress={async () => {
             await signOut();
             router.replace("/login");
           }}
+        />
+        <Button
+          label={t("deleteAccount")}
+          variant="ghost"
+          icon="warning"
+          loading={deleting}
+          disabled={deleting}
+          onPress={onDeleteAccount}
+          style={{ marginTop: spacing.xs }}
         />
         <Txt variant="caption" color={colors.inkMuted} style={{ textAlign: "center", marginTop: spacing.sm }}>
           Pandit Ji Express · Partner app

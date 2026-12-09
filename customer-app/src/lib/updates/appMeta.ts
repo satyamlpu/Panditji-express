@@ -21,3 +21,9 @@ export const WEBSITE_BASE = process.env.EXPO_PUBLIC_WEBSITE_BASE || API_BASE;
 
 /** Fallback download page when the policy carries no explicit URL. */
 export const DOWNLOAD_URL = `${WEBSITE_BASE}${DOWNLOAD_PATH}`;
+
+/** Android package id (also the Play Store listing id). */
+export const PACKAGE_ID = "com.panditjiexpress.customer";
+
+/** Play Store listing — the native-update target for Play-distributed builds. */
+export const PLAY_STORE_URL = `https://play.google.com/store/apps/details?id=${PACKAGE_ID}`;

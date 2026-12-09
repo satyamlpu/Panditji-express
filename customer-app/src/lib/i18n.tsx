@@ -37,6 +37,14 @@ const en: Dict = {
   helpSupport: "Help & support",
   notifications: "Notifications",
   signOut: "Sign out",
+  deleteAccount: "Delete account",
+  deleteAccountTitle: "Delete your account?",
+  deleteAccountBody:
+    "This permanently deletes your account and personal data. Completed-booking records required by law are kept but anonymised. This cannot be undone.",
+  deleteAccountConfirm: "Delete",
+  deleteAccountActiveBookings:
+    "Please complete or cancel your active bookings before deleting your account.",
+  deleteAccountError: "Could not delete your account. Please try again or contact support.",
   yourDetails: "Your details",
   name: "Name",
   namePlaceholder: "Your name",
@@ -99,6 +107,14 @@ const hi: Dict = {
   helpSupport: "सहायता",
   notifications: "सूचनाएँ",
   signOut: "साइन आउट",
+  deleteAccount: "खाता हटाएँ",
+  deleteAccountTitle: "अपना खाता हटाएँ?",
+  deleteAccountBody:
+    "इससे आपका खाता और निजी डेटा स्थायी रूप से हट जाएगा। कानूनन आवश्यक पूर्ण-बुकिंग रिकॉर्ड रखे जाते हैं पर अनाम कर दिए जाते हैं। इसे पूर्ववत नहीं किया जा सकता।",
+  deleteAccountConfirm: "हटाएँ",
+  deleteAccountActiveBookings:
+    "खाता हटाने से पहले कृपया अपनी सक्रिय बुकिंग पूरी करें या रद्द करें।",
+  deleteAccountError: "आपका खाता नहीं हटाया जा सका। कृपया पुनः प्रयास करें या सहायता से संपर्क करें।",
   yourDetails: "आपका विवरण",
   name: "नाम",
   namePlaceholder: "आपका नाम",

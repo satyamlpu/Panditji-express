@@ -4,7 +4,7 @@
  * WCAG-AA sized (44/48pt targets via the design Button). No business logic here
  * — <UpdateGate/> decides which of these to show.
  */
-import { Linking, Modal, Platform, Pressable, ScrollView, View } from "react-native";
+import { Linking, Modal, Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   BottomSheet,
@@ -17,7 +17,7 @@ import {
   type IconName,
 } from "../../design";
 import { useI18n, type Locale } from "../../lib/i18n";
-import { DOWNLOAD_URL } from "../../lib/updates";
+import { DISTRIBUTION, DOWNLOAD_URL, nativeUpdateTarget, PLAY_STORE_URL } from "../../lib/updates";
 import type { UpdatePolicy } from "../../lib/updates";
 
 /** Pick the localized string, falling back to the other language then empty. */
@@ -26,11 +26,15 @@ function pick(locale: Locale, en: string | null | undefined, hi: string | null |
   return (primary ?? en ?? hi ?? "").trim();
 }
 
-/** Where a native update should send the user: explicit policy URL, else the website. */
+/** Where a native update should send the user: Play listing for Play builds,
+ *  explicit policy URL / website APK otherwise. A Play install is never sent to
+ *  the website APK. */
 function downloadTarget(policy: UpdatePolicy | null): string {
-  if (Platform.OS === "ios" && policy?.store_url) return policy.store_url;
-  if (Platform.OS === "android" && policy?.store_url) return policy.store_url;
-  return policy?.download_url || DOWNLOAD_URL;
+  return nativeUpdateTarget(policy, {
+    distribution: DISTRIBUTION,
+    playUrl: PLAY_STORE_URL,
+    downloadUrl: DOWNLOAD_URL,
+  });
 }
 
 function openDownload(policy: UpdatePolicy | null) {

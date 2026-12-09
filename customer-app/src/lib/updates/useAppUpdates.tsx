@@ -32,6 +32,7 @@ import { useIsLocked } from "./activityLock";
 import { APP_TYPE } from "./appMeta";
 import { APP_BUILD, APP_VERSION, IS_NATIVE_MOBILE, UPDATE_PLATFORM } from "./appVersion";
 import { fetchUpdatePolicy } from "./client";
+import { DISTRIBUTION, applyDistribution } from "./distribution";
 import { reportUpdateError, reportUpdateEvent } from "./telemetry";
 import type { UpdatePolicy } from "./types";
 
@@ -85,10 +86,14 @@ const Ctx = createContext<AppUpdatesValue>({
 });
 
 function classify(p: UpdatePolicy): PolicyKind {
-  if (p.maintenance) return "maintenance";
-  if (p.update_required || (p.is_mandatory && p.update_available)) return "mandatory";
-  if (p.update_available) return "optional";
-  return "ok";
+  let kind: PolicyKind;
+  if (p.maintenance) kind = "maintenance";
+  else if (p.update_required || (p.is_mandatory && p.update_available)) kind = "mandatory";
+  else if (p.update_available) kind = "optional";
+  else kind = "ok";
+  // On a Play-distributed build, Google Play silently handles optional native
+  // updates — never prompt the user to sideload the website APK for those.
+  return applyDistribution(kind, DISTRIBUTION) as PolicyKind;
 }
 
 /** OTA is only meaningful on a native binary with updates enabled (not dev/Expo Go/web). */

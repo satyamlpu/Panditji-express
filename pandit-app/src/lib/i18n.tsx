@@ -15,6 +15,15 @@ type Dict = Record<string, string>;
 const en: Dict = {
   continue: "Continue",
   cancel: "Cancel",
+  signOut: "Sign out",
+  deleteAccount: "Delete account",
+  deleteAccountTitle: "Delete your account?",
+  deleteAccountBody:
+    "This permanently deletes your Pandit account and personal data. Completed-booking and payout records required by law are kept but anonymised. This cannot be undone.",
+  deleteAccountConfirm: "Delete",
+  deleteAccountActiveBookings:
+    "Please complete or cancel your active bookings before deleting your account.",
+  deleteAccountError: "Could not delete your account. Please try again or contact support.",
   retry: "Retry",
   loading: "Loading…",
   somethingWentWrong: "Something went wrong",
@@ -83,6 +92,15 @@ const en: Dict = {
 const hi: Dict = {
   continue: "आगे बढ़ें",
   cancel: "रद्द करें",
+  signOut: "साइन आउट",
+  deleteAccount: "खाता हटाएँ",
+  deleteAccountTitle: "अपना खाता हटाएँ?",
+  deleteAccountBody:
+    "इससे आपका पंडित खाता और निजी डेटा स्थायी रूप से हट जाएगा। कानूनन आवश्यक पूर्ण-बुकिंग और भुगतान रिकॉर्ड रखे जाते हैं पर अनाम कर दिए जाते हैं। इसे पूर्ववत नहीं किया जा सकता।",
+  deleteAccountConfirm: "हटाएँ",
+  deleteAccountActiveBookings:
+    "खाता हटाने से पहले कृपया अपनी सक्रिय बुकिंग पूरी करें या रद्द करें।",
+  deleteAccountError: "आपका खाता नहीं हटाया जा सका। कृपया पुनः प्रयास करें या सहायता से संपर्क करें।",
   retry: "फिर से",
   loading: "लोड हो रहा है…",
   somethingWentWrong: "कुछ गड़बड़ हो गई",
