@@ -123,6 +123,13 @@ class Settings(BaseSettings):
     # Bound on the pre-activation reachability probe (seconds).
     ota_asset_check_timeout_seconds: float = 6.0
 
+    # Same guard for native app-release listings (the /download pages + update
+    # policy): a release may not be published/activated unless its download_url is
+    # PUBLICLY reachable, so the site never advertises a draft/not-yet-public APK.
+    # Set to 0 only in dev/test. Root-cause fix for premature CRM activation.
+    release_verify_asset_availability: bool = True
+    release_asset_check_timeout_seconds: float = 6.0
+
     @property
     def ota_owner_email_set(self) -> set[str]:
         return {e.strip().lower() for e in self.ota_owner_emails.split(",") if e.strip()}

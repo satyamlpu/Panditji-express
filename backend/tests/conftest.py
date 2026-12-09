@@ -27,6 +27,10 @@ os.environ.setdefault("DEV_OTP_CODE", "000000")
 # probe by default so the suite needs no network; the dedicated gate test
 # (test_ota_asset_gate.py) re-enables it and stubs the probe to assert behaviour.
 os.environ.setdefault("OTA_VERIFY_ASSET_AVAILABILITY", "0")
+# Likewise, native app-release CRUD/publish tests use placeholder download URLs;
+# disable the release reachability probe by default (test_release_asset_gate.py
+# re-enables it and stubs the probe).
+os.environ.setdefault("RELEASE_VERIFY_ASSET_AVAILABILITY", "0")
 
 from app.core.config import settings
 from app.core.constants import AdminStatus, ContentStatus, Role
