@@ -5,6 +5,17 @@ to `main` (#79, #80) and deployed. The schema changes below are **not yet applie
 to the production database**. Production DB credentials are owner-held; the exact
 owner-run apply command is in §8._
 
+> **Confirmed live (2026-12-09):** the prod Alembic head is behind `main` —
+> `/api/v1/public/app-releases` and `/api/v1/public/app-update-policy` were
+> returning **500** because #79's code filtered on the not-yet-added
+> `distribution` column (`/services` 200, both distribution feeds 500). A code
+> hotfix (`fix/distribution-column-tolerance`) makes that filter conditional on
+> the column existing, so the feeds serve correctly **with or without** the
+> migration and self-heal the moment it lands. The migration below is therefore
+> **no longer an availability emergency**, but is still required to (a) actually
+> enable Play/website channel separation on prod and (b) create + lock down the
+> account-deletion records table. Apply at the owner's convenience.
+
 ## 1. Pending migrations (in order)
 The production Alembic head is behind `main`. Three additive revisions are
 pending (verify the actual prod head first — §3):
