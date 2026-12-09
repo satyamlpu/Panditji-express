@@ -66,6 +66,63 @@ async def test_create_and_public_shows_only_active(client: AsyncClient, admin_to
     assert len(pub2.json()) == 2
 
 
+async def test_play_store_distribution_hidden_from_website(
+    client: AsyncClient, admin_token
+):
+    """A Play-Store (AAB) release never surfaces on the website feed or the
+    native update policy, even when active — only website_apk rows do."""
+    # Active website APK (the sideloadable download).
+    apk = await client.post(
+        "/api/v1/admin/app-releases",
+        headers=_auth(admin_token),
+        json={
+            "app_type": "customer",
+            "platform": "android",
+            "channel": "production",
+            "distribution": "website_apk",
+            "version": "1.0.1",
+            "build_number": 4,
+            "download_url": "https://example.com/customer-1.0.1-4.apk",
+            "is_active": True,
+        },
+    )
+    assert apk.status_code == 201, apk.text
+    assert apk.json()["distribution"] == "website_apk"
+
+    # Active Play-Store AAB record at a higher build — controlled, not public.
+    aab = await client.post(
+        "/api/v1/admin/app-releases",
+        headers=_auth(admin_token),
+        json={
+            "app_type": "customer",
+            "platform": "android",
+            "channel": "production",
+            "distribution": "play_store",
+            "version": "1.0.1",
+            "build_number": 5,
+            "play_store_url": "https://play.google.com/store/apps/details?id=com.panditjiexpress.customer",
+            "is_active": True,
+        },
+    )
+    assert aab.status_code == 201, aab.text
+    assert aab.json()["distribution"] == "play_store"
+
+    # Public /download feed shows only the website APK, never the AAB.
+    pub = await client.get("/api/v1/public/app-releases")
+    assert pub.status_code == 200
+    rows = pub.json()
+    assert len(rows) == 1
+    assert rows[0]["version"] == "1.0.1" and rows[0]["build_number"] == 4
+
+    # Native update policy must not jump to the Play build-5 record.
+    pol = await client.get(
+        "/api/v1/public/app-update-policy",
+        params={"app_type": "customer", "platform": "android", "version": "1.0.1", "build": 4},
+    )
+    assert pol.status_code == 200
+    assert pol.json().get("update_available") in (False, None)
+
+
 async def test_invalid_app_type_rejected(client: AsyncClient, admin_token):
     r = await client.post(
         "/api/v1/admin/app-releases",

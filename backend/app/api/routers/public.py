@@ -78,7 +78,12 @@ async def public_app_releases(
         (
             await session.execute(
                 select(AppRelease)
-                .where(AppRelease.is_active.is_(True))
+                .where(
+                    AppRelease.is_active.is_(True),
+                    # Only website APKs are offered for direct download; Play
+                    # AABs and OTA records are controlled and never public here.
+                    AppRelease.distribution == "website_apk",
+                )
                 .order_by(AppRelease.app_type, AppRelease.platform, AppRelease.channel)
             )
         )
@@ -125,6 +130,9 @@ async def public_app_update_policy(
             await session.execute(
                 select(AppRelease).where(
                     AppRelease.is_active.is_(True),
+                    # Native update policy tracks website-APK builds only; a Play
+                    # install updates through the Store, not this endpoint.
+                    AppRelease.distribution == "website_apk",
                     AppRelease.app_type == app_type,
                     AppRelease.platform == platform,
                 )
