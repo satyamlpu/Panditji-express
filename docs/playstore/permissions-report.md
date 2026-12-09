@@ -39,17 +39,27 @@ Explicit `android.permissions` in `app.json`:
 `android.permission.POST_NOTIFICATIONS`, `android.permission.VIBRATE`.
 Plugins: `expo-router`, `expo-secure-store`, `@sentry/react-native`,
 `expo-status-bar`, `expo-audio` (`enableBackgroundPlayback: false`,
-**`recordAudioAndroid: false`**), `expo-notifications` (custom
-`offer_alert.wav` sound), plus `expo-location` (background enabled) and
-`react-native-maps` added in `app.config.js`.
+`recordAudioAndroid: false`), `expo-notifications` (custom `offer_alert.wav`
+sound), **`expo-image-picker` (`microphonePermission: false`)**, plus
+`expo-location` (background enabled) and `react-native-maps` added in
+`app.config.js`.
 
-> **RECORD_AUDIO removed (2026-12-09).** `expo-audio` defaults
-> `recordAudioAndroid` to `true`, which injects `android.permission.RECORD_AUDIO`
-> even when the app only *plays* audio. The app never records: it plays the
-> temple-bell / offer-alert sound and notification tones only. Setting
-> `recordAudioAndroid: false` drops `RECORD_AUDIO` from the merged manifest while
-> leaving playback intact (playback and `expo-notifications` sounds do not need
-> the microphone). Confirm `RECORD_AUDIO` is absent in the EAS build manifest.
+> **RECORD_AUDIO removed — corrected root cause (2026-12-09).** The vc6 AAB was
+> inspected and *still* declared `android.permission.RECORD_AUDIO` despite the
+> `expo-audio` `recordAudioAndroid: false` flag. Empirical manifest analysis
+> showed the real source is **`expo-image-picker`** (auto-linked; used for KYC /
+> verification-document capture), which injects both `RECORD_AUDIO` and `CAMERA`
+> by default for its video-capture capability. The partner app only *captures
+> photos* (no video) and only *plays* audio (`createAudioPlayer`,
+> `src/lib/offerAlert.ts`) — it never records. The fix configures
+> `expo-image-picker` with `microphonePermission: false`, which both skips the
+> add and emits `<uses-permission android:name="…RECORD_AUDIO"
+> tools:node="remove"/>` so no transitive dependency can re-introduce it, while
+> keeping `CAMERA` for photo capture. The `expo-audio` `recordAudioAndroid:
+> false` flag is retained as defence-in-depth. **Re-verify `RECORD_AUDIO` is
+> absent in the rebuilt AAB manifest** (rebuild `b995729f`, versionCode 6). The
+> customer app is unaffected — it has no `expo-image-picker` dependency and its
+> vc6 AAB manifest already contains no `RECORD_AUDIO` / `CAMERA`.
 
 | Permission | Source | Why (code evidence) | Play policy implication |
 |---|---|---|---|
