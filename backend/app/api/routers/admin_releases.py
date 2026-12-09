@@ -18,6 +18,7 @@ from app.api.deps import (
     require_admin,
     require_release_registrant,
 )
+from app.core.config import settings
 from app.core.constants import Audit
 from app.core.errors import APIError, NotFoundError
 from app.db.base import utcnow
@@ -30,6 +31,7 @@ from app.schemas.release import (
     AppReleaseUpdate,
     BuildRegister,
 )
+from app.services import asset_probe
 from app.services.app_update import compare_versions
 from app.services.audit import audit
 from app.services.revalidate import revalidate_tags
@@ -109,6 +111,8 @@ async def create_release(
     session: AsyncSession = Depends(get_session),
 ) -> AppReleaseOut:
     row = AppRelease(**payload.model_dump())
+    if row.is_active:
+        await _require_reachable_asset(row)
     session.add(row)
     await session.flush()
     await audit(
@@ -135,6 +139,8 @@ async def update_release(
     row = await _load(session, rid)
     for k, v in payload.model_dump(exclude_unset=True).items():
         setattr(row, k, v)
+    if row.is_active:
+        await _require_reachable_asset(row)
     await session.flush()
     await audit(
         session,
@@ -187,6 +193,28 @@ def _require_trusted_url(row: AppRelease) -> None:
         )
 
 
+async def _require_reachable_asset(row: AppRelease) -> None:
+    """A release may only go live if its ``download_url`` is PUBLICLY downloadable.
+
+    Root-cause guard against premature activation: without this, a record whose
+    GitHub Release is still a draft (asset 404s anonymously) could be published
+    and activated, so the /download pages and update policy would hand every
+    visitor a dead link. Fail-closed; disable only in dev/test
+    (``RELEASE_VERIFY_ASSET_AVAILABILITY=0``).
+    """
+    if not settings.release_verify_asset_availability:
+        return
+    ok, detail = await asset_probe.url_publicly_reachable(
+        row.download_url, timeout=settings.release_asset_check_timeout_seconds
+    )
+    if not ok:
+        raise APIError(
+            f"Cannot activate a release whose artifact is not public: {detail}",
+            code="assets_unreachable",
+            status_code=409,
+        )
+
+
 async def _transition(
     session: AsyncSession,
     request: Request,
@@ -228,6 +256,7 @@ async def publish_release(
     ``download_url`` cannot be published — the site must never link a dead URL."""
     row = await _load(session, rid)
     _require_trusted_url(row)
+    await _require_reachable_asset(row)
     out = await _transition(
         session,
         request,
@@ -299,6 +328,7 @@ async def rollback_release(
     """
     target = await _load(session, rid)
     _require_trusted_url(target)
+    await _require_reachable_asset(target)
     peers = (
         (
             await session.execute(
