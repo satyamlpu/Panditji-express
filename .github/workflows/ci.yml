@@ -80,6 +80,74 @@ jobs:
       - name: Test (pytest on PostgreSQL)
         run: pytest -q
 
+  migration-compat:
+    name: Migration-compat gate (pre/post-migration)
+    runs-on: ubuntu-latest
+    # Deployment safety gate: proves the code in this change serves the critical
+    # public read endpoints BOTH at head AND with this change's new migrations
+    # rolled back. Backend deploys land before migrations are applied, so code
+    # that hard-depends on an unapplied migration (e.g. filtering on a column a
+    # pending migration adds) must never ship — it 500s the live API. Blocking.
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: panditji_compat
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/panditji_compat
+      APP_ENV: development
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # need history to diff new migration files vs base
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Determine migrations added in this change
+        id: newrevs
+        working-directory: .
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}" || true
+            BASE="origin/${{ github.base_ref }}"
+          else
+            BASE="${{ github.event.before }}"
+            case "$BASE" in ""|0000000000000000000000000000000000000000) BASE="HEAD~1" ;; esac
+          fi
+          echo "diff base: $BASE"
+          files="$(git diff --name-only --diff-filter=AM "$BASE"...HEAD -- backend/alembic/versions/ 2>/dev/null || true)"
+          revs=""
+          for f in $files; do
+            [ -f "$f" ] || continue
+            r="$(grep -oE "^revision[^=]*=[[:space:]]*['\"][^'\"]+['\"]" "$f" | grep -oE "['\"][^'\"]+['\"]" | tr -d "\"'" | head -1)"
+            [ -n "$r" ] && revs="$revs $r"
+          done
+          echo "new migration revisions:$revs"
+          echo "revs=$revs" >> "$GITHUB_OUTPUT"
+
+      - name: Migration-compat gate
+        run: python ops/check_migration_compat.py ${{ steps.newrevs.outputs.revs }}
+
   frontend:
     name: Frontend (lint · typecheck · build)
     runs-on: ubuntu-latest
