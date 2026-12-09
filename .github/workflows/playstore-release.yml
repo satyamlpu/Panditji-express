@@ -1,0 +1,195 @@
+name: Play Store Release (AAB)
+
+# Controlled, MANUAL Google Play pipeline for the Customer & Partner apps.
+# Never triggers on push. Produces a signed Android App Bundle (.aab), verifies
+# it, archives it as a DRAFT GitHub Release asset (controlled — NOT the public
+# website APK), and registers it in the backend CRM as a `play_store`
+# distribution DRAFT. A Play upload happens ONLY if explicitly requested and only
+# to the `internal` track, and only when a Play service account is configured in
+# EAS. Nothing is ever promoted to production rollout by this workflow.
+#
+#   build  → eas build -p android --profile production (AAB)
+#   verify → bundletool universal APK → aapt package-id + versionCode assert,
+#            apksigner V2/V3 cert, sha256 + size of the .aab
+#   archive→ DRAFT GitHub Release (immutable, versioned .aab asset)
+#   register → backend register-build with distribution=play_store (DRAFT only;
+#              never surfaced on the website /download feed)
+#   submit → OPTIONAL `eas submit` to the Play `internal` track. Off by default,
+#            fail-closed if no Play service account is set. Never production.
+#
+# Approval gate: the build/submit jobs use the `production-release` Environment
+# (reviewers required in repo settings). The upload (Play app-signing) key is
+# managed by EAS and is NEVER regenerated or exported here.
+#
+# Required secrets/vars (repo settings):
+#   secrets.EXPO_TOKEN            - Expo access token (EAS build + submit)
+#   secrets.BACKEND_RELEASE_TOKEN - scoped X-Release-Token for register-build
+#   vars.BACKEND_URL             - e.g. https://panditji-express2.vercel.app
+#   (Play submit additionally needs a Google Play service-account JSON wired into
+#    EAS credentials / eas.json submit profile — supplied by the owner, not here.)
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Which app"
+        required: true
+        type: choice
+        options: [customer, partner]
+      submit_to_internal:
+        description: "Also submit the AAB to the Play INTERNAL testing track (needs a Play service account in EAS). Never production."
+        required: false
+        default: false
+        type: boolean
+      message:
+        description: "Release notes"
+        required: false
+        default: ""
+
+concurrency:
+  group: playstore-release-${{ inputs.app }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (${{ inputs.app }})
+    runs-on: ubuntu-latest
+    env:
+      APP_DIR: ${{ inputs.app == 'customer' && 'customer-app' || 'pandit-app' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Typecheck app
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          npm ci
+          npx tsc --noEmit
+
+  aab:
+    name: Build + verify AAB (${{ inputs.app }})
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production-release
+    permissions:
+      contents: write # archive the .aab on a DRAFT GitHub Release
+    env:
+      APP_DIR: ${{ inputs.app == 'customer' && 'customer-app' || 'pandit-app' }}
+      EXPECTED_PKG: ${{ inputs.app == 'customer' && 'com.panditjiexpress.customer' || 'com.panditjiexpress.partner' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install EAS CLI
+        run: npm i -g eas-cli
+      - name: EAS build AAB (wait for artifact)
+        id: build
+        working-directory: ${{ env.APP_DIR }}
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          test -n "$EXPO_TOKEN" || { echo "EXPO_TOKEN not set"; exit 1; }
+          npm ci
+          # `production` profile emits android.buildType=app-bundle (.aab).
+          eas build -p android --profile production --non-interactive --wait --json > build.json
+          echo "url=$(jq -r '.[0].artifacts.applicationArchiveUrl // .[0].artifacts.buildUrl' build.json)" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -r '.[0].appVersion' build.json)" >> "$GITHUB_OUTPUT"
+          echo "build_number=$(jq -r '.[0].appBuildVersion' build.json)" >> "$GITHUB_OUTPUT"
+      - name: Download + verify AAB (package id, versionCode, signing, checksum)
+        id: verify
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          set -euo pipefail
+          URL="${{ steps.build.outputs.url }}"
+          test -n "$URL" && test "$URL" != "null" || { echo "No artifact URL — build not published"; exit 1; }
+          curl -fsSL "$URL" -o app.aab
+          # A well-formed AAB is a zip with base/manifest + BundleConfig.
+          unzip -l app.aab | grep -q "base/manifest/AndroidManifest.xml" || { echo "Not a valid AAB"; exit 1; }
+          # bundletool → universal APK so we can assert pkg id, versionCode, signing.
+          BT_VER=1.17.1
+          curl -fsSL -o bundletool.jar \
+            "https://github.com/google/bundletool/releases/download/${BT_VER}/bundletool-all-${BT_VER}.jar"
+          java -jar bundletool.jar build-apks --bundle=app.aab --output=universal.apks \
+            --mode=universal
+          unzip -o universal.apks -d apks >/dev/null
+          UNI="apks/universal.apk"
+          test -f "$UNI" || UNI="$(ls apks/*.apk | head -1)"
+          BT="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+          test -n "$BT" || { echo "Android build-tools not found"; exit 1; }
+          BADGING="$("$BT/aapt" dump badging "$UNI")"
+          PKG="$(echo "$BADGING" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")"
+          VC="$(echo "$BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")"
+          echo "AAB package=$PKG versionCode=$VC (expected pkg $EXPECTED_PKG)"
+          test "$PKG" = "$EXPECTED_PKG" || { echo "Package id mismatch"; exit 1; }
+          test -n "$VC" || { echo "No versionCode"; exit 1; }
+          # Must beat the publicly distributed website APK (build 4).
+          test "$VC" -gt 4 || { echo "versionCode $VC must be > 4 (website APK build)"; exit 1; }
+          "$BT/apksigner" verify --print-certs "$UNI" | tee signing.txt
+          grep -qiE "SHA-256 digest|Signer #1 certificate SHA-256" signing.txt || { echo "AAB not signed"; exit 1; }
+          echo "version_code=$VC" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum app.aab | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -c%s app.aab)" >> "$GITHUB_OUTPUT"
+      - name: Archive AAB on a DRAFT GitHub Release (controlled, not public APK)
+        id: archive
+        working-directory: ${{ env.APP_DIR }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${{ steps.build.outputs.version }}"
+          VC="${{ steps.verify.outputs.version_code }}"
+          TAG="${{ inputs.app }}-playstore-v${VER}+${VC}"
+          ASSET="panditji-${{ inputs.app }}-${VER}-${VC}.aab"
+          mv app.aab "$ASSET"
+          gh release create "$TAG" "$ASSET" \
+            --repo "${{ github.repository }}" \
+            --draft \
+            --title "${{ inputs.app }} Play AAB ${VER} (versionCode ${VC})" \
+            --notes "Google Play AAB. Controlled artifact — NOT the public website APK. ${{ inputs.message }}" \
+            || gh release upload "$TAG" "$ASSET" --repo "${{ github.repository }}" --clobber
+          echo "download_url=https://github.com/${{ github.repository }}/releases/download/${TAG}/${ASSET}" >> "$GITHUB_OUTPUT"
+      - name: Register DRAFT play_store release in backend CRM
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+          RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+        run: |
+          test -n "$BACKEND_URL" && test -n "$RELEASE_TOKEN" || { echo "BACKEND_URL / BACKEND_RELEASE_TOKEN not set"; exit 1; }
+          # distribution=play_store → never shown on the website /download feed.
+          curl -fsS -X POST "$BACKEND_URL/api/v1/admin/app-releases/register-build" \
+            -H "X-Release-Token: $RELEASE_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data @- <<JSON
+          {
+            "app_type": "${{ inputs.app }}",
+            "platform": "android",
+            "channel": "production",
+            "distribution": "play_store",
+            "version": "${{ steps.build.outputs.version }}",
+            "build_number": ${{ steps.verify.outputs.version_code }},
+            "runtime_version": "${{ steps.build.outputs.version }}",
+            "download_url": "${{ steps.archive.outputs.download_url }}",
+            "checksum_sha256": "${{ steps.verify.outputs.sha256 }}",
+            "size_bytes": ${{ steps.verify.outputs.size }},
+            "release_notes": "${{ inputs.message }}"
+          }
+          JSON
+          echo "Registered play_store DRAFT (versionCode ${{ steps.verify.outputs.version_code }})."
+      - name: Submit to Play INTERNAL track (optional, fail-closed, never production)
+        if: ${{ inputs.submit_to_internal }}
+        working-directory: ${{ env.APP_DIR }}
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Requires a Google Play service account configured in EAS credentials or
+          # an eas.json submit profile. If absent, eas submit fails here — by design
+          # (we never fabricate credentials or create a service account).
+          eas submit -p android \
+            --path "$(ls panditji-${{ inputs.app }}-*.aab | head -1)" \
+            --non-interactive \
+            || { echo "::error::Play submit failed — a Play service account must be configured in EAS. Nothing submitted."; exit 1; }
+          echo "::notice::Submitted to the Play INTERNAL track. Promote to production MANUALLY in the Play Console after testing."

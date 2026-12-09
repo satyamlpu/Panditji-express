@@ -11,6 +11,9 @@ AppType = Literal["customer", "partner"]
 Platform = Literal["android", "ios"]
 Channel = Literal["beta", "production"]
 ReleaseStatus = Literal["draft", "published", "archived"]
+# How a build reaches users. The public /download feed + update policy only ever
+# surface ``website_apk``; Play AABs and OTA records stay controlled.
+Distribution = Literal["website_apk", "play_store", "ota"]
 
 
 class AppReleaseCreate(BaseModel):
@@ -26,6 +29,7 @@ class AppReleaseCreate(BaseModel):
     min_supported_version: str | None = Field(default=None, max_length=40)
     is_active: bool = False
     status: ReleaseStatus = "draft"
+    distribution: Distribution = "website_apk"
     is_mandatory: bool = False
     runtime_version: str | None = Field(default=None, max_length=40)
     min_android: str | None = Field(default=None, max_length=20)
@@ -45,6 +49,7 @@ class AppReleaseUpdate(BaseModel):
     release_notes_hi: str | None = None
     min_supported_version: str | None = Field(default=None, max_length=40)
     is_active: bool | None = None
+    distribution: Distribution | None = None
     is_mandatory: bool | None = None
     runtime_version: str | None = Field(default=None, max_length=40)
     min_android: str | None = Field(default=None, max_length=20)
@@ -68,6 +73,7 @@ class AppReleaseOut(BaseModel):
     min_supported_version: str | None
     is_active: bool
     status: str
+    distribution: str
     is_mandatory: bool
     runtime_version: str | None
     min_android: str | None
@@ -115,6 +121,7 @@ class BuildRegister(BaseModel):
     app_type: AppType
     platform: Platform
     channel: Channel = "production"
+    distribution: Distribution = "website_apk"
     version: str = Field(min_length=1, max_length=40)
     build_number: int = Field(ge=0)
     runtime_version: str | None = Field(default=None, max_length=40)

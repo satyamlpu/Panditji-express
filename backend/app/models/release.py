@@ -37,6 +37,13 @@ class AppRelease(UUIDPk, Timestamps, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     # --- Update-policy / distribution metadata (all additive & nullable) ---
+    # How this build reaches users. The public /download feed and the update
+    # policy only ever surface ``website_apk`` rows, so Google Play AAB artifacts
+    # (``play_store``) and self-hosted OTA records stay controlled and are never
+    # offered as a sideloadable APK on the website.
+    distribution: Mapped[str] = mapped_column(
+        default="website_apk", nullable=False, index=True
+    )  # website_apk | play_store | ota
     status: Mapped[str] = mapped_column(
         default="draft", nullable=False, index=True
     )  # draft | published | archived
