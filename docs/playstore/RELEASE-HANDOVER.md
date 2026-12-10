@@ -12,7 +12,7 @@ signing-key regeneration. This document distinguishes **verified** results from
 | App | AAB | EAS build | SHA-256 | Size |
 |---|---|---|---|---|
 | Customer | `aab-dist/customer-1.0.1-vc6.aab` | `16132426-3f6d-4b81-aff5-2f1ec140f262` | `3eab10e8922487073fc2c2c5a714b617a8eb97a9c262909946b205a426fa44ba` | 77.64 MiB |
-| Partner  | `aab-dist/partner-1.0.1-vc6-norecord.aab` | `b995729f-9aa5-4b99-bf4a-684d4d37a9b9` | _pending rebuild verification (see §5)_ | ~78 MiB |
+| Partner  | `aab-dist/partner-1.0.1-vc6-norecord.aab` | `b995729f-9aa5-4b99-bf4a-684d4d37a9b9` | `c94d04c071c16fd59732865bd74517265c890aa6c50d8d8a97c229b2521d17bd` | 78.34 MiB |
 
 > The first partner build (`8a971833…`, SHA `2d3c8a62…`) was **rejected in
 > verification**: its manifest still declared `RECORD_AUDIO`. Root cause and fix
@@ -93,14 +93,17 @@ audio (`createAudioPlayer`); it never records.
 the add, while keeping `CAMERA`. Rebuild `b995729f` (versionCode 6) was triggered
 — the only rebuild performed, justified by this real verification failure.
 
-**Re-verification of `b995729f` (pending build completion):**
-- [ ] manifest: `RECORD_AUDIO` **absent**, `CAMERA` still present
-- [ ] SHA-256 recorded; bundletool validate OK; jarsigner verified
-- [ ] signing cert == `03:68:39:F8…A6:B3` (upload key preserved)
-- [ ] 16 KB (ELF + APK packaging), 64-bit, debuggable absent, no secrets
+**Re-verification of `b995729f` — VERIFIED (2026-12-10):**
+- [x] manifest: `RECORD_AUDIO` **absent**; `CAMERA` + `ACCESS_BACKGROUND_LOCATION` + `FOREGROUND_SERVICE_LOCATION` still present
+- [x] SHA-256 `c94d04c071c16fd59732865bd74517265c890aa6c50d8d8a97c229b2521d17bd`; bundletool validate OK; jarsigner `jar verified` (SHA256withRSA)
+- [x] signing cert == `03:68:39:F8:E1:19:4F:1A:ED:BD:4E:00:CA:25:D4:F3:32:E1:A4:D6:82:DA:2C:BD:77:AB:0E:0A:BB:51:A6:B3` (upload key preserved across the rebuild)
+- [x] 64-bit (arm64-v8a + x86_64) ELF `p_align` 0x4000; universal-APK native libs STORED + 16384-aligned; `debuggable` absent; no embedded secrets
 
-_(This section is updated with the final SHA-256 + checkmarks when the rebuild
-finishes; until then the partner AAB is "built, re-verification in progress".)_
+> **16 KB note:** the 16 KB page-size requirement applies to 64-bit ABIs. Both
+> apps' arm64-v8a and x86_64 libs have max `PT_LOAD p_align = 0x4000` (16 KB);
+> the 32-bit armeabi-v7a/x86 libs use 0x1000 (4 KB), which is correct — 32-bit
+> Android has no 16 KB page mode. APK zip-packaging alignment (STORED + 16384)
+> holds for all 128 libs.
 
 ---
 
