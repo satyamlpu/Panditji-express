@@ -19,13 +19,18 @@
 #     onboarding profile filled, base location = the same isolated coordinate,
 #     generous service radius, linked to up to 2 catalogue services.
 # Both are tagged with the name prefix "ZZ-Reviewer" for easy identification and
-# later cleanup. The isolated coordinate keeps reviewer dispatch away from real
-# pandits (only the reviewer's own pandit, when Online, matches the booking).
+# later cleanup, AND with is_reviewer = true. That flag — not the coordinate — is
+# the real isolation boundary enforced in code (migration f4a5b6c7d8e9):
+#   * dispatch: a reviewer customer only ever matches reviewer pandits, and a
+#     real customer only ever matches real pandits (both directions);
+#   * reviewer pandits never appear in the public discovery browse;
+#   * a reviewer booking never creates a real Razorpay order (simulated id), and
+#     never posts a partner payable or ledger entry, so it can never reach a
+#     real payout.
 #
-# It NEVER sets a password/OTP, never sends SMS, never charges money. Isolation
-# of PAYMENTS is an owner step: keep Razorpay in TEST mode for the review window
-# (see 03-Reviewer-Access-Instructions) so reviewer bookings cannot charge a real
-# card or trigger a real payout.
+# It NEVER sets a password/OTP, never sends SMS, never charges money. Because the
+# is_reviewer flag isolates payments in code, NO global Razorpay mode change is
+# needed (and must not be made) for the review window.
 #
 # USAGE (owner):
 #   cd backend
@@ -73,14 +78,18 @@ if [[ "$SELFTEST" != "1" ]]; then
   [[ "$host" == "$EXPECTED_HOST" ]] || die "host '$host' is not the production pooler."
 fi
 
+log "== Preflight: reviewer-isolation migration applied? =="
+HAS_COL="$(pgq -tAc "SELECT count(*) FROM information_schema.columns WHERE table_name='mp_customer' AND column_name='is_reviewer'")"
+[[ "$HAS_COL" == "1" ]] || die "mp_customer.is_reviewer is missing — apply migration f4a5b6c7d8e9 first (alembic upgrade head)."
+
 log "== Seeding reviewer accounts (idempotent, atomic) =="
 pgq <<SQL
 BEGIN;
 -- Reviewer CUSTOMER -----------------------------------------------------------
-INSERT INTO mp_customer (id, phone, name, language, status, created_at, updated_at)
-VALUES (gen_random_uuid(), '${CUST_PHONE}', 'ZZ-Reviewer (Customer)', 'en', 'active', now(), now())
+INSERT INTO mp_customer (id, phone, name, language, status, is_reviewer, created_at, updated_at)
+VALUES (gen_random_uuid(), '${CUST_PHONE}', 'ZZ-Reviewer (Customer)', 'en', 'active', true, now(), now())
 ON CONFLICT (phone) DO UPDATE
-  SET name = 'ZZ-Reviewer (Customer)', status = 'active', updated_at = now();
+  SET name = 'ZZ-Reviewer (Customer)', status = 'active', is_reviewer = true, updated_at = now();
 
 -- One saved address at the isolated reviewer coordinate
 INSERT INTO mp_customer_address (id, customer_id, label, line, lat, lng, created_at, updated_at)
@@ -97,19 +106,19 @@ INSERT INTO mp_pandit
   (id, phone, name, languages, city, experience_years, specialisation,
    status, availability, base_lat, base_lng, service_radius_km,
    offers_received, offers_accepted, rating_sum, rating_count,
-   reviewed_by, reviewed_at, created_at, updated_at)
+   is_reviewer, reviewed_by, reviewed_at, created_at, updated_at)
 VALUES
   (gen_random_uuid(), '${PANDIT_PHONE}', 'ZZ-Reviewer (Pandit)',
    '["en","hi"]'::json, '${CITY}', 8, 'Griha Pravesh, Satyanarayan Katha',
    'approved', 'offline', ${LAT}, ${LNG}, ${RADIUS},
    0, 0, 0, 0,
-   'play-review-seed', now(), now(), now())
+   true, 'play-review-seed', now(), now(), now())
 ON CONFLICT (phone) DO UPDATE SET
    name = 'ZZ-Reviewer (Pandit)', status = 'approved',
    languages = '["en","hi"]'::json, city = '${CITY}',
    experience_years = 8, specialisation = 'Griha Pravesh, Satyanarayan Katha',
    base_lat = ${LAT}, base_lng = ${LNG}, service_radius_km = ${RADIUS},
-   reviewed_by = 'play-review-seed', reviewed_at = now(), updated_at = now();
+   is_reviewer = true, reviewed_by = 'play-review-seed', reviewed_at = now(), updated_at = now();
 
 -- Link the reviewer pandit to up to 2 catalogue services (best effort) --------
 INSERT INTO mp_pandit_capability (id, pandit_id, service_id, created_at, updated_at)
@@ -131,10 +140,12 @@ CUST_OK="$(pgq -tAc "SELECT count(*) FROM mp_customer WHERE phone='${CUST_PHONE}
 PANDIT_OK="$(pgq -tAc "SELECT count(*) FROM mp_pandit WHERE phone='${PANDIT_PHONE}' AND status='approved'")"
 ADDR_OK="$(pgq -tAc "SELECT count(*) FROM mp_customer_address a JOIN mp_customer c ON c.id=a.customer_id WHERE c.phone='${CUST_PHONE}' AND a.label='Reviewer'")"
 CAP_N="$(pgq -tAc "SELECT count(*) FROM mp_pandit_capability pc JOIN mp_pandit p ON p.id=pc.pandit_id WHERE p.phone='${PANDIT_PHONE}'")"
-log "    customer active=$CUST_OK  pandit approved=$PANDIT_OK  reviewer address=$ADDR_OK  capabilities=$CAP_N"
+FLAG_OK="$(pgq -tAc "SELECT (SELECT count(*) FROM mp_customer WHERE phone='${CUST_PHONE}' AND is_reviewer) + (SELECT count(*) FROM mp_pandit WHERE phone='${PANDIT_PHONE}' AND is_reviewer)")"
+log "    customer active=$CUST_OK  pandit approved=$PANDIT_OK  reviewer address=$ADDR_OK  capabilities=$CAP_N  is_reviewer flags=$FLAG_OK/2"
 [[ "$CUST_OK" == "1" ]]   || die "reviewer customer not active."
 [[ "$PANDIT_OK" == "1" ]] || die "reviewer pandit not approved."
 [[ "$ADDR_OK" == "1" ]]   || die "reviewer address missing."
+[[ "$FLAG_OK" == "2" ]]   || die "is_reviewer flag not set on both reviewer accounts."
 log "OK — reviewer accounts seeded. Set OTP_PROVIDER=hybrid + DEV_OTP_CODE + the"
 log "   two numbers in DEV_OTP_ALLOWED_NUMBERS to let the reviewer sign in."
 [[ "$CAP_N" -ge 1 ]] || log "   NOTE: 0 capabilities linked (no rows in 'service' yet) — assign services in the CRM."

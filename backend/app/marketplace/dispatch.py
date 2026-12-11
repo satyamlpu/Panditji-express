@@ -37,6 +37,7 @@ from app.marketplace.geo import haversine_km
 from app.marketplace.models import (
     Booking,
     BookingEvent,
+    Customer,
     DispatchAttempt,
     Pandit,
     PanditCapability,
@@ -116,7 +117,7 @@ def _use_postgis() -> bool:
 
 
 async def _within_range_haversine(
-    session: AsyncSession, booking: Booking, fresh_cutoff: datetime
+    session: AsyncSession, booking: Booking, fresh_cutoff: datetime, reviewer: bool
 ) -> list[Pandit]:
     """Eligible partners within range, scanned in Python (dev/SQLite)."""
     capable_ids = (
@@ -136,6 +137,10 @@ async def _within_range_haversine(
                 Pandit.availability == Availability.ONLINE,
                 Pandit.base_lat.is_not(None),
                 Pandit.base_lng.is_not(None),
+                # Reviewer isolation (both directions): a reviewer customer's
+                # booking only ever matches reviewer pandits, and a real
+                # customer's booking only ever matches real pandits.
+                Pandit.is_reviewer == reviewer,
             )
         )
     ).scalars().all()
@@ -152,7 +157,7 @@ async def _within_range_haversine(
 
 
 async def _within_range_postgis(
-    session: AsyncSession, booking: Booking, fresh_cutoff: datetime
+    session: AsyncSession, booking: Booking, fresh_cutoff: datetime, reviewer: bool
 ) -> list[Pandit]:
     """Eligible partners within range via an indexed ST_DWithin filter (prod).
 
@@ -168,6 +173,8 @@ async def _within_range_postgis(
             Pandit.status == PanditStatus.APPROVED,
             Pandit.availability == Availability.ONLINE,
             Pandit.last_heartbeat >= fresh_cutoff,
+            # Reviewer isolation (both directions) — see _within_range_haversine.
+            Pandit.is_reviewer == reviewer,
             text(
                 "mp_pandit.base_geog IS NOT NULL AND ST_DWithin("
                 "mp_pandit.base_geog, "
@@ -190,10 +197,20 @@ async def _rank_candidates(
     runs in Python (haversine) or in the database (PostGIS); ranking is shared.
     """
     fresh_cutoff = _now() - timedelta(seconds=HEARTBEAT_FRESH_SECONDS)
+    # Is this a Google-Play reviewer booking? If so it must stay inside the
+    # reviewer sandbox: only reviewer pandits are eligible. A real booking
+    # (the default) only matches real pandits. One equality enforces both ways.
+    reviewer = bool(
+        (
+            await session.execute(
+                select(Customer.is_reviewer).where(Customer.id == booking.customer_id)
+            )
+        ).scalar_one_or_none()
+    )
     if _use_postgis():
-        pandits = await _within_range_postgis(session, booking, fresh_cutoff)
+        pandits = await _within_range_postgis(session, booking, fresh_cutoff, reviewer)
     else:
-        pandits = await _within_range_haversine(session, booking, fresh_cutoff)
+        pandits = await _within_range_haversine(session, booking, fresh_cutoff, reviewer)
 
     scored: list[tuple[Pandit, float]] = []
     for p in pandits:
