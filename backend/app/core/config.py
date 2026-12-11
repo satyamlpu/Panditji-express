@@ -333,10 +333,12 @@ class Settings(BaseSettings):
         """
         # ── OTP provider (runs in EVERY environment: fail-closed selection) ───
         provider = (self.otp_provider or "").strip().lower()
-        if provider not in ("dev", "msg91"):
+        if provider not in ("dev", "msg91", "hybrid"):
             raise RuntimeError(
-                f"OTP_PROVIDER={self.otp_provider!r} is invalid. "
-                "Set OTP_PROVIDER=dev (internal testing) or OTP_PROVIDER=msg91."
+                f"OTP_PROVIDER={self.otp_provider!r} is invalid. Set OTP_PROVIDER="
+                "dev (internal testing), msg91 (live SMS), or hybrid (live SMS for "
+                "the public + a fixed code for the DEV_OTP_ALLOWED_NUMBERS reviewer "
+                "allowlist only — no universal bypass)."
             )
         if self.is_production and provider == "dev":
             # The dev provider is a testing backdoor (fixed secret code). It is
@@ -384,6 +386,42 @@ class Settings(BaseSettings):
                     "OTP_PROVIDER=msg91 in production but required credentials "
                     "are missing: " + ", ".join(missing) + ". Refusing to start "
                     "rather than silently disabling OTP delivery."
+                )
+        if self.is_production and provider == "hybrid":
+            # Hybrid = live SMS for the public (MSG91) + a fixed code for the
+            # explicit DEV_OTP_ALLOWED_NUMBERS reviewer allowlist ONLY. It is the
+            # post-launch "Google reviewer can still sign in" mode. It is NOT a
+            # universal bypass: every number off the allowlist is served a real
+            # random code over MSG91. Refuse to boot unless BOTH paths are safely
+            # configured (strong fixed code, explicit allowlist, no wildcard, and
+            # real MSG91 credentials).
+            problems = []
+            code = self.dev_otp_code.strip()
+            if not code:
+                problems.append("DEV_OTP_CODE is unset")
+            elif not (6 <= len(code) <= 8):
+                problems.append("DEV_OTP_CODE must be 6 to 8 characters")
+            allow = self.dev_otp_allowlist
+            if not allow:
+                problems.append("DEV_OTP_ALLOWED_NUMBERS is empty")
+            if "*" in allow:
+                problems.append("DEV_OTP_ALLOWED_NUMBERS must not contain '*'")
+            missing = [
+                name
+                for name, value in (
+                    ("MSG91_AUTH_KEY", self.msg91_auth_key),
+                    ("MSG91_SENDER_ID", self.msg91_sender_id),
+                    ("MSG91_DLT_TEMPLATE_ID", self.msg91_dlt_template_id),
+                )
+                if not value.strip()
+            ]
+            if missing:
+                problems.append("MSG91 credentials missing: " + ", ".join(missing))
+            if problems:
+                raise RuntimeError(
+                    "OTP_PROVIDER=hybrid in production but misconfigured: "
+                    + "; ".join(problems)
+                    + ". Fix the configuration or switch to OTP_PROVIDER=msg91."
                 )
         if not self.is_production and provider == "dev":
             # Not fatal in dev, but a misconfigured dev provider will reject every

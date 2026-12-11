@@ -151,6 +151,54 @@ class Msg91OtpProvider(OtpProvider):
         return await self.send(session, phone, kind)
 
 
+class HybridOtpProvider(OtpProvider):
+    """Live SMS for the public + a fixed code for a finite reviewer allowlist.
+
+    A number on the explicit ``DEV_OTP_ALLOWED_NUMBERS`` allowlist is served the
+    server-held ``DEV_OTP_CODE`` (so a Google Play reviewer can sign in without a
+    real SIM); EVERY other number is served a real random code via MSG91. This is
+    the post-launch mode that keeps reviewer access working alongside live SMS.
+
+    It is NOT a universal bypass: only the finite allowlist gets the fixed code,
+    the code is a server secret (never shipped in a bundle, never echoed in
+    production), and the provider refuses to operate unless BOTH paths are
+    configured — so it fails closed, never silently degrading to a backdoor.
+    """
+
+    name = "hybrid"
+
+    def __init__(self) -> None:
+        self._msg91 = Msg91OtpProvider()
+
+    def _guard(self) -> None:
+        if not settings.dev_otp_code.strip():
+            raise OtpConfigError("DEV_OTP_CODE is not set; hybrid OTP disabled")
+        if not settings.dev_otp_allowlist:
+            raise OtpConfigError(
+                "DEV_OTP_ALLOWED_NUMBERS is empty; no reviewer number is authorised"
+            )
+        # The public path must be a working real-SMS channel — fail closed.
+        self._msg91._guard()
+
+    async def send(self, session: AsyncSession, phone: str, kind: str) -> OtpSendResult:
+        self._guard()
+        if settings.dev_otp_allows(phone):
+            # Reviewer allowlist → fixed server code, persisted as a real OTP row
+            # (expiry / attempt-limit / single-use all apply). Never echoed in prod.
+            code = await issue_otp(
+                session, phone, kind, code=settings.dev_otp_code.strip()
+            )
+            echo = settings.dev_otp_echo and not settings.is_production
+            return OtpSendResult(
+                sent=False, channel="dev", dev_code=code if echo else None
+            )
+        # Everyone else → real random code over MSG91.
+        return await self._msg91.send(session, phone, kind)
+
+    async def resend(self, session: AsyncSession, phone: str, kind: str) -> OtpSendResult:
+        return await self.send(session, phone, kind)
+
+
 def get_otp_provider() -> OtpProvider:
     """Resolve the configured provider. Raises on an unknown/forbidden value —
     never falls back to a different provider."""
@@ -161,4 +209,10 @@ def get_otp_provider() -> OtpProvider:
         return DevOtpProvider()
     if name == "msg91":
         return Msg91OtpProvider()
+    if name == "hybrid":
+        # Allowed in production: the public path is real MSG91 SMS and only the
+        # explicit allowlist receives the fixed code. Safety (strong code,
+        # non-empty allowlist, no wildcard, MSG91 creds) is enforced at startup
+        # by settings.validate_runtime() and per-request by HybridOtpProvider.
+        return HybridOtpProvider()
     raise OtpConfigError(f"Unknown OTP_PROVIDER={settings.otp_provider!r}")

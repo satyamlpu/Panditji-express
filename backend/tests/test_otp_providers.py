@@ -18,6 +18,7 @@ from app.core.config import Settings, settings
 from app.marketplace import sms
 from app.marketplace.otp_providers import (
     DevOtpProvider,
+    HybridOtpProvider,
     Msg91OtpProvider,
     OtpConfigError,
     get_otp_provider,
@@ -324,6 +325,141 @@ async def test_msg91_missing_creds_fails_closed(client: AsyncClient, monkeypatch
     )
     assert res.status_code == 503
     assert res.json()["error"]["code"] == "otp_unavailable"
+
+
+# ── Hybrid provider: live SMS + fixed code for the reviewer allowlist ─────────
+# A finite DEV_OTP_ALLOWED_NUMBERS allowlist receives the fixed DEV_OTP_CODE
+# (Google Play reviewers); every other number is served a real random code via
+# MSG91. Not a universal bypass; fails closed if either path is unconfigured.
+def _use_hybrid(monkeypatch, *, allow="+919000012345", code="Rev13wr8"):
+    monkeypatch.setattr(settings, "otp_provider", "hybrid")
+    monkeypatch.setattr(settings, "sms_provider", "msg91")
+    monkeypatch.setattr(settings, "dev_otp_code", code)
+    monkeypatch.setattr(settings, "dev_otp_allowed_numbers", allow)
+    monkeypatch.setattr(settings, "msg91_auth_key", "test-authkey")
+    monkeypatch.setattr(settings, "msg91_sender_id", "PJEXPR")
+    monkeypatch.setattr(settings, "msg91_dlt_template_id", "tmpl-123")
+
+
+def test_select_hybrid_provider(monkeypatch):
+    _use_hybrid(monkeypatch)
+    assert isinstance(get_otp_provider(), HybridOtpProvider)
+
+
+def test_select_hybrid_allowed_in_production(monkeypatch):
+    # Hybrid is a legitimate production mode (public path is real SMS).
+    _use_hybrid(monkeypatch)
+    monkeypatch.setattr(settings, "app_env", "production")
+    assert isinstance(get_otp_provider(), HybridOtpProvider)
+
+
+async def test_hybrid_allowlisted_number_gets_fixed_code(client: AsyncClient, monkeypatch):
+    _use_hybrid(monkeypatch, allow="+919000012345", code="Rev13wr8")
+    phone = "+919000012345"
+    r = await client.post(
+        "/api/v1/mp/auth/otp/request", json={"phone": phone, "kind": CUST}
+    )
+    assert r.status_code == 200
+    assert r.json()["provider"] == "dev"  # routed to the fixed-code path
+    # The fixed code verifies end to end (issues a real JWT).
+    v = await client.post(
+        "/api/v1/mp/auth/otp/verify",
+        json={"phone": phone, "kind": CUST, "code": "Rev13wr8"},
+    )
+    assert v.status_code == 200 and v.json()["access_token"]
+
+
+async def test_hybrid_non_allowlisted_number_goes_to_msg91(client: AsyncClient, monkeypatch):
+    _use_hybrid(monkeypatch, allow="+919000012345")
+    mock = _Msg91Mock(monkeypatch, body={"type": "success"})
+    phone = "+919444444401"  # NOT on the allowlist → real SMS
+    r = await client.post(
+        "/api/v1/mp/auth/otp/request", json={"phone": phone, "kind": CUST}
+    )
+    assert r.status_code == 200
+    assert r.json()["provider"] == "msg91"
+    assert r.json()["dev_code"] is None  # never the fixed code
+    assert len(mock.captured_codes) == 1  # a real random code was dispatched
+    # The fixed reviewer code must NOT work for a non-allowlisted number.
+    bad = await client.post(
+        "/api/v1/mp/auth/otp/verify",
+        json={"phone": phone, "kind": CUST, "code": "Rev13wr8"},
+    )
+    assert bad.status_code == 401
+    # The actually-delivered random code does verify.
+    good = await client.post(
+        "/api/v1/mp/auth/otp/verify",
+        json={"phone": phone, "kind": CUST, "code": mock.captured_codes[-1]},
+    )
+    assert good.status_code == 200
+
+
+async def test_hybrid_fails_closed_without_msg91(client: AsyncClient, monkeypatch):
+    # Public path not configured → provider refuses (no silent fixed-code-only).
+    _use_hybrid(monkeypatch)
+    monkeypatch.setattr(settings, "msg91_auth_key", "")
+    monkeypatch.setattr(settings, "msg91_dlt_template_id", "")
+    r = await client.post(
+        "/api/v1/mp/auth/otp/request", json={"phone": "+919000012345", "kind": CUST}
+    )
+    assert r.status_code == 503
+    assert r.json()["error"]["code"] == "otp_unavailable"
+
+
+async def test_hybrid_fails_closed_without_allowlist(client: AsyncClient, monkeypatch):
+    _use_hybrid(monkeypatch)
+    monkeypatch.setattr(settings, "dev_otp_allowed_numbers", "")
+    r = await client.post(
+        "/api/v1/mp/auth/otp/request", json={"phone": "+919000012345", "kind": CUST}
+    )
+    assert r.status_code == 503
+
+
+def test_prod_hybrid_boots_when_configured():
+    _settings(
+        otp_provider="hybrid",
+        dev_otp_code="Rev13wr8",
+        dev_otp_allowed_numbers="+919000012345,+919000012346",
+        msg91_auth_key="k",
+        msg91_sender_id="s",
+        msg91_dlt_template_id="t",
+    ).validate_runtime()
+
+
+def test_prod_hybrid_requires_msg91_creds():
+    with pytest.raises(RuntimeError, match="MSG91 credentials missing"):
+        _settings(
+            otp_provider="hybrid",
+            dev_otp_code="Rev13wr8",
+            dev_otp_allowed_numbers="+919000012345",
+            msg91_auth_key="",
+            msg91_sender_id="",
+            msg91_dlt_template_id="",
+        ).validate_runtime()
+
+
+def test_prod_hybrid_requires_strong_code_and_allowlist():
+    with pytest.raises(RuntimeError, match=r"DEV_OTP_CODE|DEV_OTP_ALLOWED_NUMBERS"):
+        _settings(
+            otp_provider="hybrid",
+            dev_otp_code="123",
+            dev_otp_allowed_numbers="",
+            msg91_auth_key="k",
+            msg91_sender_id="s",
+            msg91_dlt_template_id="t",
+        ).validate_runtime()
+
+
+def test_prod_hybrid_rejects_wildcard():
+    with pytest.raises(RuntimeError, match="must not contain"):
+        _settings(
+            otp_provider="hybrid",
+            dev_otp_code="Rev13wr8",
+            dev_otp_allowed_numbers="*",
+            msg91_auth_key="k",
+            msg91_sender_id="s",
+            msg91_dlt_template_id="t",
+        ).validate_runtime()
 
 
 # ── Production fail-closed config validation ──────────────────────────────────
