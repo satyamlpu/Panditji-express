@@ -439,7 +439,7 @@ def test_prod_hybrid_requires_msg91_creds():
 
 
 def test_prod_hybrid_requires_strong_code_and_allowlist():
-    with pytest.raises(RuntimeError, match="DEV_OTP_CODE|DEV_OTP_ALLOWED_NUMBERS"):
+    with pytest.raises(RuntimeError, match=r"DEV_OTP_CODE|DEV_OTP_ALLOWED_NUMBERS"):
         _settings(
             otp_provider="hybrid",
             dev_otp_code="123",
