@@ -13,19 +13,22 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from app.core.errors import APIError
 from app.marketplace import finance, payment_razorpay
 from app.marketplace.constants import (
     Availability,
     BookingMode,
     BookingStatus,
+    LedgerType,
     PanditStatus,
     PaymentStatus,
 )
-from app.marketplace.dispatch import _rank_candidates
+from app.marketplace.dispatch import _rank_candidates, manual_reassign
 from app.marketplace.models import (
     Booking,
     Customer,
@@ -208,3 +211,108 @@ async def test_real_payment_posts_full_ledger(service_id):
             )
         ).scalars().all()
         assert len(n) == 4
+
+
+async def _pay_booking(bid: str, order_id: str, pay_id: str) -> None:
+    async with TestSession() as s:
+        s.add(
+            Payment(
+                booking_id=uuid.UUID(bid),
+                amount_paise=50000,
+                status=PaymentStatus.CREATED,
+                provider_order_id=order_id,
+            )
+        )
+        await s.commit()
+    async with TestSession() as s:
+        await finance.record_paid(s, order_id, pay_id)
+        await s.commit()
+
+
+async def test_reviewer_refund_posts_no_ledger(service_id):
+    """A refund on a reviewer booking must not post a REFUND ledger entry, so it
+    can never skew refunds_paise / net_commission in a finance report."""
+    _, bid = await _make_booking(service_id, reviewer=True)
+    await _pay_booking(bid, "order_review_ref1", "pay_review_ref1")
+    async with TestSession() as s:
+        payment = (
+            await s.execute(select(Payment).where(Payment.booking_id == uuid.UUID(bid)))
+        ).scalar_one()
+        await finance.create_refund(
+            s, payment, amount_paise=None, reason="test", actor="admin@test"
+        )
+        await s.commit()
+    async with TestSession() as s:
+        rows = (
+            await s.execute(
+                select(LedgerEntry).where(LedgerEntry.booking_id == uuid.UUID(bid))
+            )
+        ).scalars().all()
+        assert rows == []  # paid posted none; refund posts none either
+        # The finance report stays clean of all reviewer activity.
+        rep = await finance.report(s, None, None)
+        assert rep["refunds_paise"] == 0
+
+
+async def test_real_refund_posts_ledger(service_id):
+    """Control: a refund on a real booking still posts a REFUND ledger entry."""
+    _, bid = await _make_booking(service_id, reviewer=False)
+    await _pay_booking(bid, "order_real_ref1", "pay_real_ref1")
+    async with TestSession() as s:
+        payment = (
+            await s.execute(select(Payment).where(Payment.booking_id == uuid.UUID(bid)))
+        ).scalar_one()
+        await finance.create_refund(
+            s, payment, amount_paise=None, reason="test", actor="admin@test"
+        )
+        await s.commit()
+    async with TestSession() as s:
+        refunds = (
+            await s.execute(
+                select(LedgerEntry).where(
+                    LedgerEntry.booking_id == uuid.UUID(bid),
+                    LedgerEntry.entry_type == LedgerType.REFUND,
+                )
+            )
+        ).scalars().all()
+        assert len(refunds) == 1
+
+
+async def _reassign(bid: str, pandit_id: str) -> None:
+    async with TestSession() as s:
+        booking = (
+            await s.execute(select(Booking).where(Booking.id == uuid.UUID(bid)))
+        ).scalar_one()
+        pandit = (
+            await s.execute(select(Pandit).where(Pandit.id == uuid.UUID(pandit_id)))
+        ).scalar_one()
+        await manual_reassign(s, booking, pandit, actor="ops@test", reason="test")
+        await s.commit()
+
+
+async def test_manual_reassign_cannot_cross_into_real_partner(service_id):
+    """Ops cannot hand a reviewer booking to a live (real) partner."""
+    real = await _make_pandit("+910000007041", LAT, LNG, service_id)
+    _, bid = await _make_booking(service_id, reviewer=True)
+    with pytest.raises(APIError):
+        await _reassign(bid, real)
+
+
+async def test_manual_reassign_cannot_pull_real_booking_into_sandbox(service_id):
+    """Ops cannot pull a real booking into the reviewer sandbox."""
+    rev = await _make_reviewer_pandit("+910000007051", service_id)
+    _, bid = await _make_booking(service_id, reviewer=False)
+    with pytest.raises(APIError):
+        await _reassign(bid, rev)
+
+
+async def test_manual_reassign_reviewer_to_reviewer_ok(service_id):
+    """Control: a same-side reassign (reviewer→reviewer) still works."""
+    rev = await _make_reviewer_pandit("+910000007061", service_id)
+    _, bid = await _make_booking(service_id, reviewer=True)
+    await _reassign(bid, rev)
+    async with TestSession() as s:
+        booking = (
+            await s.execute(select(Booking).where(Booking.id == uuid.UUID(bid)))
+        ).scalar_one()
+        assert str(booking.assigned_pandit_id) == rev

@@ -651,6 +651,24 @@ async def manual_reassign(
         raise APIError(
             "Partner cannot perform this service", code="not_eligible", status_code=409
         )
+    # Reviewer isolation also binds the ops manual-reassign path: a reviewer
+    # booking may only be reassigned to a reviewer partner, and a real booking
+    # only to a real partner. Without this, an operator could hand a reviewer
+    # booking to a live partner (a real notification + a BUSY real partner) or
+    # pull a real booking into the reviewer sandbox.
+    customer_is_reviewer = bool(
+        (
+            await session.execute(
+                select(Customer.is_reviewer).where(Customer.id == booking.customer_id)
+            )
+        ).scalar_one_or_none()
+    )
+    if customer_is_reviewer != bool(new_pandit.is_reviewer):
+        raise APIError(
+            "Partner cannot be assigned to this booking.",
+            code="not_eligible",
+            status_code=409,
+        )
 
     previous = booking.assigned_pandit_id
     if previous and previous != new_pandit.id:

@@ -225,6 +225,23 @@ async def create_refund(
             status_code=422,
         )
 
+    # Google-Play reviewer booking: its "payment" never posted a ledger entry
+    # (see record_paid), so a refund must not post a REFUND entry either —
+    # otherwise reviewer activity would skew refunds_paise / net_commission in
+    # every ledger-derived finance report. The refund record still exists and
+    # the customer is still notified, so the reviewer flow looks normal.
+    booking = (
+        await session.execute(select(Booking).where(Booking.id == payment.booking_id))
+    ).scalar_one_or_none()
+    is_reviewer = bool(
+        booking is not None
+        and (
+            await session.execute(
+                select(Customer.is_reviewer).where(Customer.id == booking.customer_id)
+            )
+        ).scalar_one_or_none()
+    )
+
     refund = Refund(
         payment_id=payment.id,
         amount_paise=amount,
@@ -240,18 +257,16 @@ async def create_refund(
         if payment.refunded_paise >= payment.amount_paise
         else PaymentStatus.PARTIALLY_REFUNDED
     )
-    session.add(
-        LedgerEntry(
-            booking_id=payment.booking_id,
-            payment_id=payment.id,
-            entry_type=LedgerType.REFUND,
-            amount_paise=amount,
+    if not is_reviewer:
+        session.add(
+            LedgerEntry(
+                booking_id=payment.booking_id,
+                payment_id=payment.id,
+                entry_type=LedgerType.REFUND,
+                amount_paise=amount,
+            )
         )
-    )
     await session.flush()
-    booking = (
-        await session.execute(select(Booking).where(Booking.id == payment.booking_id))
-    ).scalar_one_or_none()
     await audit(
         session,
         action=MpAudit.REFUND,
