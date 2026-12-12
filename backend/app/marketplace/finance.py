@@ -27,6 +27,7 @@ from app.marketplace.constants import (
 )
 from app.marketplace.models import (
     Booking,
+    Customer,
     LedgerEntry,
     Payment,
     Payout,
@@ -136,37 +137,49 @@ async def record_paid(
     payment.provider_payment_id = provider_payment_id
     payment.paid_at = utcnow()
 
-    gateway_fee, commission, partner_payable = commission_split(payment.amount_paise)
-    pandit_id = booking.assigned_pandit_id
-    session.add_all(
-        [
-            LedgerEntry(
-                booking_id=booking.id,
-                payment_id=payment.id,
-                entry_type=LedgerType.CUSTOMER_CHARGE,
-                amount_paise=payment.amount_paise,
-            ),
-            LedgerEntry(
-                booking_id=booking.id,
-                payment_id=payment.id,
-                entry_type=LedgerType.GATEWAY_FEE,
-                amount_paise=gateway_fee,
-            ),
-            LedgerEntry(
-                booking_id=booking.id,
-                payment_id=payment.id,
-                entry_type=LedgerType.PLATFORM_COMMISSION,
-                amount_paise=commission,
-            ),
-            LedgerEntry(
-                booking_id=booking.id,
-                payment_id=payment.id,
-                pandit_id=pandit_id,
-                entry_type=LedgerType.PARTNER_PAYABLE,
-                amount_paise=partner_payable,
-            ),
-        ]
+    # Google-Play reviewer booking: it never charged a real card (see
+    # payment_razorpay.create_order), so it must not post any ledger entry —
+    # in particular no PARTNER_PAYABLE, so no reviewer activity can ever flow
+    # into a real payout. Mark it paid and notify, but skip the ledger.
+    is_reviewer = bool(
+        (
+            await session.execute(
+                select(Customer.is_reviewer).where(Customer.id == booking.customer_id)
+            )
+        ).scalar_one_or_none()
     )
+    if not is_reviewer:
+        gateway_fee, commission, partner_payable = commission_split(payment.amount_paise)
+        pandit_id = booking.assigned_pandit_id
+        session.add_all(
+            [
+                LedgerEntry(
+                    booking_id=booking.id,
+                    payment_id=payment.id,
+                    entry_type=LedgerType.CUSTOMER_CHARGE,
+                    amount_paise=payment.amount_paise,
+                ),
+                LedgerEntry(
+                    booking_id=booking.id,
+                    payment_id=payment.id,
+                    entry_type=LedgerType.GATEWAY_FEE,
+                    amount_paise=gateway_fee,
+                ),
+                LedgerEntry(
+                    booking_id=booking.id,
+                    payment_id=payment.id,
+                    entry_type=LedgerType.PLATFORM_COMMISSION,
+                    amount_paise=commission,
+                ),
+                LedgerEntry(
+                    booking_id=booking.id,
+                    payment_id=payment.id,
+                    pandit_id=pandit_id,
+                    entry_type=LedgerType.PARTNER_PAYABLE,
+                    amount_paise=partner_payable,
+                ),
+            ]
+        )
     await session.flush()
     await audit(
         session,
@@ -212,6 +225,23 @@ async def create_refund(
             status_code=422,
         )
 
+    # Google-Play reviewer booking: its "payment" never posted a ledger entry
+    # (see record_paid), so a refund must not post a REFUND entry either —
+    # otherwise reviewer activity would skew refunds_paise / net_commission in
+    # every ledger-derived finance report. The refund record still exists and
+    # the customer is still notified, so the reviewer flow looks normal.
+    booking = (
+        await session.execute(select(Booking).where(Booking.id == payment.booking_id))
+    ).scalar_one_or_none()
+    is_reviewer = bool(
+        booking is not None
+        and (
+            await session.execute(
+                select(Customer.is_reviewer).where(Customer.id == booking.customer_id)
+            )
+        ).scalar_one_or_none()
+    )
+
     refund = Refund(
         payment_id=payment.id,
         amount_paise=amount,
@@ -227,18 +257,16 @@ async def create_refund(
         if payment.refunded_paise >= payment.amount_paise
         else PaymentStatus.PARTIALLY_REFUNDED
     )
-    session.add(
-        LedgerEntry(
-            booking_id=payment.booking_id,
-            payment_id=payment.id,
-            entry_type=LedgerType.REFUND,
-            amount_paise=amount,
+    if not is_reviewer:
+        session.add(
+            LedgerEntry(
+                booking_id=payment.booking_id,
+                payment_id=payment.id,
+                entry_type=LedgerType.REFUND,
+                amount_paise=amount,
+            )
         )
-    )
     await session.flush()
-    booking = (
-        await session.execute(select(Booking).where(Booking.id == payment.booking_id))
-    ).scalar_one_or_none()
     await audit(
         session,
         action=MpAudit.REFUND,
