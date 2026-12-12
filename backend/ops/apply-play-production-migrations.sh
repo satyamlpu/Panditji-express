@@ -2,15 +2,21 @@
 #
 # apply-play-production-migrations.sh
 # ------------------------------------------------------------------------------
-# Secure, single-command owner runbook that applies the three pending Play-release
-# migrations to the Pandit Ji Express PRODUCTION database:
+# Secure, single-command owner runbook that applies the pending Play-release
+# migration(s) to the Pandit Ji Express PRODUCTION database. The reviewer-
+# isolation column is the current pending step:
 #
-#     b9c0d1e2f3a4  (expected start)
-#       -> c1d2e3f4a5b6   app_release.distribution channel column
-#       -> d2e3f4a5b6c7   mp_account_deletion_request table
-#       -> e2f3a4b5c6d7   RLS lockdown + Data-API revoke   (TARGET HEAD)
+#     e2f3a4b5c6d7  (expected start — RLS lockdown + Data-API revoke, already live)
+#       -> f4a5b6c7d8e9   is_reviewer flag on mp_customer + mp_pandit   (TARGET HEAD)
 #
-# All three are ADDITIVE. The script never prints/logs/persists the connection
+# DEPLOYMENT ORDERING (critical — serverless has no startup migration):
+#   This column is ADDITIVE and the PR #90 application code SELECTs it. Apply
+#   this migration to prod FIRST (old code ignores the new column; the column
+#   has a server default so existing writes keep working), THEN merge/deploy
+#   PR #90. Deploying the code before the column exists would make every query
+#   touching Customer/Pandit fail with "column is_reviewer does not exist".
+#
+# It is ADDITIVE. The script never prints/logs/persists the connection
 # URI or password, enforces every mandatory safety gate, dry-runs the full chain
 # against an ISOLATED restore of a FRESH production backup, requires one explicit
 # confirmation before touching prod, and NEVER auto-downgrades prod on a
@@ -32,8 +38,8 @@
 set -Eeuo pipefail
 
 # ─── constants ────────────────────────────────────────────────────────────────
-EXPECTED_START_REV="b9c0d1e2f3a4"
-TARGET_REV="e2f3a4b5c6d7"
+EXPECTED_START_REV="e2f3a4b5c6d7"
+TARGET_REV="f4a5b6c7d8e9"
 EXPECTED_HOST="aws-0-ap-southeast-2.pooler.supabase.com"
 EXPECTED_PORT="5432"
 MIN_PG_MAJOR="16"
@@ -262,6 +268,13 @@ PY
   [[ "$rls" == "t" ]] || die "dry-run: RLS not enabled on mp_account_deletion_request."
   [[ "$grants" == "0" ]] || die "dry-run: Data-API roles still hold grants ($grants)."
   [[ "$dist" == "1" ]] || die "dry-run: distribution column missing after migration."
+  # The reviewer-isolation column — the point of this migration — must now exist
+  # on BOTH tables, NOT NULL with a false default (so every existing row became a
+  # real, non-reviewer account and no backfill is needed).
+  local irev
+  irev="$("$PG17BIN/psql" "$ISO_DB" -tAc "SELECT count(*) FROM information_schema.columns WHERE column_name='is_reviewer' AND table_name IN ('mp_customer','mp_pandit') AND is_nullable='NO' AND column_default ILIKE '%false%'")"
+  note "dry-run: is_reviewer present (NOT NULL, default false) on $irev/2 tables"
+  [[ "$irev" == "2" ]] || die "dry-run: is_reviewer column missing/wrong on one of mp_customer/mp_pandit."
   note "channel isolation: app_release rows by distribution (dry-run):"
   "$PG17BIN/psql" "$ISO_DB" -tAc "SELECT distribution, count(*) FROM app_release GROUP BY distribution ORDER BY 1" | sed 's/^/        /' | tee -a "$REPORT" >&2
   stop_iso   # dry-run proven; tear down the isolated cluster before touching prod
@@ -294,6 +307,10 @@ PY
   pdist="$(pgq -tAc "SELECT count(*) FROM information_schema.columns WHERE table_name='app_release' AND column_name='distribution'")"
   note "prod head=$phead  counts match baseline  RLS=$prls  anon/auth grants=$pgrants  distribution col=$pdist"
   [[ "$prls" == "t" && "$pgrants" == "0" && "$pdist" == "1" ]] || die "post-apply verification failed on prod (RLS/grants/distribution)."
+  local pirev
+  pirev="$(pgq -tAc "SELECT count(*) FROM information_schema.columns WHERE column_name='is_reviewer' AND table_name IN ('mp_customer','mp_pandit') AND is_nullable='NO' AND column_default ILIKE '%false%'")"
+  note "prod: is_reviewer present (NOT NULL, default false) on $pirev/2 tables"
+  [[ "$pirev" == "2" ]] || die "post-apply verification failed on prod (is_reviewer column missing/wrong)."
   note "channel isolation (prod): app_release rows by distribution:"
   pgq -tAc "SELECT distribution, count(*) FROM app_release GROUP BY distribution ORDER BY 1" | sed 's/^/        /' | tee -a "$REPORT" >&2
 
@@ -309,7 +326,9 @@ PY
   phase "DONE"
   log "Production migrated to $TARGET_REV. Sanitized report: $REPORT"
   log "Backup preserved: $BACKUP_FILE"
-  log "You can now tell the agent to register the Play Store drafts."
+  log "Ordering reminder: the is_reviewer column now exists in prod, so it is"
+  log "safe to merge + deploy PR #90. After that, seed reviewer accounts"
+  log "(ops/seed-reviewer-access.sh) and set OTP_PROVIDER=hybrid in Vercel."
 }
 
 main "$@"
