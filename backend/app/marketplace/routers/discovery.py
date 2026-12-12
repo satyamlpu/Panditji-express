@@ -57,6 +57,10 @@ async def _available_partners(
                 # request and hide *every* pandit — not just the half-located one.
                 Pandit.base_lat.is_not(None),
                 Pandit.base_lng.is_not(None),
+                # Google-Play reviewer demo partners never appear in the public
+                # browse — they only receive bookings from reviewer customers
+                # via immediate-mode dispatch.
+                Pandit.is_reviewer.is_(False),
             )
         )
     ).scalars().all()

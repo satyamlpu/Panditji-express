@@ -49,6 +49,11 @@ class Customer(UUIDPk, Timestamps, Base):
     name: Mapped[str | None] = mapped_column(nullable=True)
     language: Mapped[str | None] = mapped_column(nullable=True)
     status: Mapped[str] = mapped_column(default=AccountStatus.ACTIVE, nullable=False)
+    # Google-Play review demo account. When true, this customer's bookings are
+    # isolated from the real marketplace: they only ever match reviewer pandits
+    # (see dispatch), never create a real Razorpay charge, and never post a
+    # partner payable/ledger. Defaults false so every real account is unaffected.
+    is_reviewer: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class CustomerAddress(UUIDPk, Timestamps, Base):
@@ -129,6 +134,12 @@ class Pandit(UUIDPk, Timestamps, Base):
     # Rating aggregate (updated when a review is created)
     rating_sum: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     rating_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # Google-Play review demo partner. When true this pandit is hidden from the
+    # public discovery browse and only ever receives bookings from reviewer
+    # customers (see dispatch). Defaults false so every real partner is
+    # unaffected.
+    is_reviewer: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class PanditCapability(UUIDPk, Timestamps, Base):

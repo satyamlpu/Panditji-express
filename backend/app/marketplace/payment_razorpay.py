@@ -15,6 +15,7 @@ feature-disabled error, so the default ``mock`` deployment is unaffected.
 from __future__ import annotations
 
 import logging
+import secrets
 
 import httpx
 from sqlalchemy import select
@@ -28,6 +29,7 @@ from app.marketplace import finance
 from app.marketplace.constants import MpAudit, PaymentStatus
 from app.marketplace.models import (
     Booking,
+    Customer,
     IntegrationAuditLog,
     Payment,
     PaymentWebhookEvent,
@@ -133,7 +135,21 @@ async def create_order(session: AsyncSession, booking: Booking) -> Payment:
     if existing is not None:
         return existing  # idempotent: reuse the open/paid order
 
-    rzp = await _create_remote_order(booking.price_paise, receipt=booking.code)
+    # Google-Play reviewer booking: never touch the real Razorpay gateway. Mint
+    # a simulated order id so the review payment flow completes end-to-end with
+    # no real charge. (Dispatch guarantees a reviewer booking has a reviewer
+    # customer; checking the customer flag is sufficient and cheapest.)
+    is_reviewer = bool(
+        (
+            await session.execute(
+                select(Customer.is_reviewer).where(Customer.id == booking.customer_id)
+            )
+        ).scalar_one_or_none()
+    )
+    if is_reviewer:
+        rzp = {"id": "order_review_" + secrets.token_hex(8)}
+    else:
+        rzp = await _create_remote_order(booking.price_paise, receipt=booking.code)
     payment = Payment(
         booking_id=booking.id,
         amount_paise=booking.price_paise,
