@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/account-deletion" },
 };
 
-const SUPPORT_EMAIL = "support@panditjiexpress.in";
+const SUPPORT_EMAIL = "panditjiexpress@gmail.com";
 
 export default function AccountDeletionPage() {
   return (
@@ -82,10 +82,13 @@ export default function AccountDeletionPage() {
         <p className="text-gray-700">
           Some records are kept to meet legal, tax, accounting, and
           fraud-prevention obligations even after account deletion, for example
-          invoices and completed-payment records tied to bookings. These are
-          retained only for the period required by applicable law and are not
-          used to contact you. Payment-card and UPI details are never stored by
-          Panditji Express — payments are processed by our payment provider.
+          invoices and completed-payment records tied to bookings. Where such
+          records are legally required to be kept — for example financial and
+          accounting records under applicable Indian law — they are retained for
+          up to 8 years, the owning account is anonymised so the records no
+          longer identify you, and they are not used to contact you.
+          Payment-card and UPI details are never stored by Panditji Express —
+          payments are processed by our payment provider.
         </p>
       </section>
 
@@ -95,6 +98,23 @@ export default function AccountDeletionPage() {
           Deletion requests are actioned within 30 days of verification. You
           will receive a confirmation once your account and eligible data have
           been removed.
+        </p>
+      </section>
+
+      <section className="mt-8 space-y-3">
+        <h2 className="text-xl font-semibold text-gray-900">
+          Contact & grievances
+        </h2>
+        <p className="text-gray-700">
+          For any question or grievance about account deletion or your data,
+          contact our Grievance Officer, Sachin, at{" "}
+          <a
+            className="text-orange-600 underline"
+            href={`mailto:${SUPPORT_EMAIL}`}
+          >
+            {SUPPORT_EMAIL}
+          </a>{" "}
+          or call +91 7703999469. Panditji Express is based in Delhi, India.
         </p>
       </section>
 
