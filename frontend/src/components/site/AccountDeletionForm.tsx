@@ -42,12 +42,12 @@ export function AccountDeletionForm() {
         setState("error");
         setMessage(
           data?.error?.message ??
-            "Something went wrong. Please email support@panditjiexpress.in instead.",
+            "Something went wrong. Please email panditjiexpress@gmail.com instead.",
         );
       }
     } catch {
       setState("error");
-      setMessage("Network error. Please email support@panditjiexpress.in instead.");
+      setMessage("Network error. Please email panditjiexpress@gmail.com instead.");
     }
   }
 

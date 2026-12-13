@@ -48,11 +48,11 @@ SETTINGS = {
         "sample_data": True,
     },
     "contact": {
-        "phone": "+91 00000 00000",
-        "whatsapp": "+91 00000 00000",
-        "email": "hello@panditjiexpress.in",
+        "phone": "+91 7703999469",
+        "whatsapp": "+91 7703999469",
+        "email": "panditjiexpress@gmail.com",
         "hours": "Mon–Sun, 7am–9pm",
-        "note": "PLACEHOLDER contact details — replace in admin → Settings.",
+        "note": "Default contact details — override in admin → Settings.",
     },
     "nav": [
         {"label": "Pujas", "href": "/puja-services"},
